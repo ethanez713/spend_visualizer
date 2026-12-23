@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 import manual_edits
+from sheet_merge import report
+from sheet_merge.merge import plan
+from sheet_merge.model import EXCLUDED, KINDS, SyncPlan
 from tools import sheet_sync as tool
-from tools.sheet_sync import EXCLUDED
 
 KNOWN = ["Groceries", "Dining Out", "Travel"]
 LEDGER = {
@@ -67,7 +69,7 @@ def _plan(edits=(), manifest=None, base=(), raw=None, overrides=None, known=None
         manifest = [_manifest()]
     if raw is None:
         raw = _raw()
-    return tool.plan(list(edits), list(manifest), list(base), raw, overrides or {},
+    return plan(list(edits), list(manifest), list(base), raw, overrides or {},
                      KNOWN if known is None else known, heads=heads, imported=imported)
 
 
@@ -554,7 +556,7 @@ def test_a_corrected_added_row_replaces_its_adjustment():
     assert [i["action"] for i in result.intents] == ["budget_adjust", "revoke"]
     assert result.intents[0]["set"]["amount"] == 55.0
     assert result.intents[1]["revokes"] == typo.intents[0]["id"]
-    assert "$50.00  Farmers market  category  Groceries → removed" in tool.format_plan(result)
+    assert "$50.00  Farmers market  category  Groceries → removed" in report.format_plan(result)
 
 
 def test_a_deleted_added_row_is_revoked_only_when_the_snapshot_shows_it_gone():
@@ -612,9 +614,9 @@ def test_changes_the_sync_cannot_carry_are_counted():
 
 
 def test_format_plan_lists_changes_and_conflicts_by_sheet():
-    counts = {kind: 0 for kind in tool.KINDS}
+    counts = {kind: 0 for kind in KINDS}
     counts.update(pulled=1, pushed=3, conflicts=3, adjustments=1)
-    plan = tool.SyncPlan(
+    plan = SyncPlan(
         intents=[
             {"action": "budget_edit", "sheet": {"file_id": "f1", "title": "July"},
              "match": {"transaction_id": "t1"},
@@ -675,10 +677,10 @@ def test_format_plan_lists_changes_and_conflicts_by_sheet():
         "cross-sheet",
         "  07/09/2026  $1.00  Split  note  conflict: July: cash ≠ August: card",
     ])
-    footer = tool.format_counts(counts)
+    footer = report.format_counts(counts)
 
-    assert tool.format_plan(plan) == listed + "\n" + footer
-    assert tool.format_plan(plan, dry_run=True) == "dry-run\n" + listed + "\n" + footer
+    assert report.format_plan(plan) == listed + "\n" + footer
+    assert report.format_plan(plan, dry_run=True) == "dry-run\n" + listed + "\n" + footer
 
 
 def test_a_conflict_stays_a_conflict_and_still_appends_nothing():
@@ -829,10 +831,10 @@ def test_a_category_already_on_a_sheet_is_known_without_a_goal(tmp_path):
 
 
 def test_the_summary_names_only_counts_that_moved():
-    counts = {kind: 0 for kind in tool.KINDS}
-    assert tool.format_counts(counts) == "sheet sync: nothing to do\n"
+    counts = {kind: 0 for kind in KINDS}
+    assert report.format_counts(counts) == "sheet sync: nothing to do\n"
     counts.update(pulled=2, skipped_ambiguous=1)
-    assert tool.format_counts(counts) == "sheet sync: pulled 2, skipped_ambiguous 1\n"
+    assert report.format_counts(counts) == "sheet sync: pulled 2, skipped_ambiguous 1\n"
 
 
 def test_added_rows_survive_a_crash_before_base_is_written(tmp_path, monkeypatch):

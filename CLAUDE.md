@@ -150,7 +150,7 @@ review, follow the project-local `audit-transactions` skill
   edit in a `plaid_*` Sheet becomes a transaction-scope budget edit (`source: "sheet"`),
   and a household budget edit made in the analyzer is written into the Sheet holding
   that row, located by the hidden `ID` column. The analyzer's `tools/sheet_sync.py`
-  decides per cell against the last value both sides agreed on
+  decides per cell (rules in `sheet_merge/`) against the last value both sides agreed on
   (`<data_root>/sheet_sync/base.jsonl`): only one side moved → copy it across; both
   moved differently → report in `conflicts.jsonl`, touch neither. Only household
   decisions count as the app's side — a rule change or re-audit never rewrites a
