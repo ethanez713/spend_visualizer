@@ -189,13 +189,14 @@ def main(argv=None):
     args = _parse_args(argv)
 
     client = get_client()
-    tokens = load_tokens()
-    if not tokens:
+    all_tokens = load_tokens()
+    if not all_tokens:
         print("No linked banks yet. Run app.py --user <name> and link a bank first.")
         return
-    tokens = filter_tokens(tokens, args.user)
+    tokens = filter_tokens(all_tokens, args.user)
 
-    account_meta = get_account_meta(client, tokens)
+    # Everyone's accounts, whatever --user says: transactions.csv holds everyone's rows.
+    account_meta = get_account_meta(client, all_tokens)
     raw_store = load_raw_store()
     print(f"Syncing {len(tokens)} linked bank(s)…\n")
 
@@ -234,7 +235,8 @@ def main(argv=None):
     # normal persist step below propagates any corrections to the durable store + Drive.
     if overfetch_due(args.overfetch):
         print("\nRunning 90-day safety-net overfetch…")
-        run_overfetch(client, tokens, raw_store)
+        run_overfetch(client, tokens, raw_store,
+                      covers_every_item=len(tokens) == len(all_tokens))
 
     save_raw_store(raw_store)
     write_csv(raw_store, account_meta)

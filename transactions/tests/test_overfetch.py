@@ -209,3 +209,14 @@ def given_record_within_trailing_buffer_when_overfetch_then_not_flagged(state):
     counts = run_overfetch(client, [_token("tok")], raw)
 
     assert counts["stale"] == 0
+
+
+def given_only_one_users_banks_when_overfetch_then_clock_not_advanced(state):
+    # The other user's accounts were never looked at, so the window is unverified.
+    client = FakeClient({"tok": [_txn("a")]})
+    raw = {}
+
+    run_overfetch(client, [_token("tok")], raw, covers_every_item=False)
+
+    assert "a" in raw
+    assert not state.overfetch_state.exists()

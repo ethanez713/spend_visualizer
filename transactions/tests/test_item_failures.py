@@ -8,6 +8,7 @@ contributed nothing and exits non-zero AFTER the healthy data is persisted.
 Fully offline: the Plaid client, token list, and account metadata are faked, and the
 `state` fixture keeps every path in tmp.
 """
+import csv
 import json
 
 import pytest
@@ -15,6 +16,7 @@ from plaid.exceptions import ApiException
 
 import src.fetch_transactions as ft
 from src.fetch_transactions import api_error_code, report_failed_items
+from src.plaid_client import load_raw_store, save_raw_store
 
 
 class FakeTxn(dict):
@@ -84,7 +86,6 @@ def given_one_item_fails_when_fetch_then_healthy_data_still_saved(state, monkeyp
     with pytest.raises(SystemExit):
         _drive_main(monkeypatch, client, tokens, ["--no-persist"])
 
-    from src.plaid_client import load_raw_store
     assert "a1" in load_raw_store()      # healthy item's rows are durable
     assert state.csv.exists()            # and the CSV was projected
 
@@ -94,7 +95,6 @@ def given_all_items_healthy_when_fetch_then_exits_cleanly(state, monkeypatch):
 
     _drive_main(monkeypatch, client, [_token("ok", "Chase", "it1")], ["--no-persist"])
 
-    from src.plaid_client import load_raw_store
     assert "a1" in load_raw_store()
 
 
@@ -107,7 +107,6 @@ def given_allow_item_errors_when_item_fails_then_exits_cleanly(state, monkeypatc
 
     _drive_main(monkeypatch, client, tokens, ["--no-persist", "--allow-item-errors"])
 
-    from src.plaid_client import load_raw_store
     assert "a1" in load_raw_store()
 
 
@@ -146,3 +145,41 @@ def given_unparseable_body_when_error_code_read_then_falls_back_to_status(state)
     e = ApiException(status=500, reason="boom")
     e.body = "<html>gateway error</html>"
     assert api_error_code(e) == "HTTP 500"
+
+
+def given_user_filter_when_fetch_then_other_users_rows_keep_their_institution(state, monkeypatch):
+    # transactions.csv always holds everyone's rows, so it needs everyone's accounts.
+    save_raw_store({"b1": {"transaction_id": "b1", "account_id": "acc_b", "date": "2026-01-01",
+                           "txn_owner": "u2"}})
+    client = PerTokenClient({"ok": _page([FakeTxn(transaction_id="a1", account_id="acc_a",
+                                                  date="2026-01-02")])})
+    tokens = [_token("ok", "Chase", "it1"), _token("other", "Amex", "it2", owner="u2")]
+    accounts = {"ok": "acc_a", "other": "acc_b"}
+    monkeypatch.setattr(ft, "get_client", lambda: client)
+    monkeypatch.setattr(ft, "load_tokens", lambda: tokens)
+    monkeypatch.setattr(ft, "overfetch_due", lambda force: False)
+    monkeypatch.setattr(ft, "get_account_meta", lambda c, asked: {
+        accounts[t["access_token"]]: {"institution": t["institution"]} for t in asked})
+
+    ft.main(["--no-persist", "--user", "u1"])
+
+    with open(state.csv, newline="") as f:
+        assert {r["transaction_id"]: r["institution"] for r in csv.DictReader(f)} == {
+            "a1": "Chase", "b1": "Amex"}
+
+
+@pytest.mark.parametrize("argv, covers_every_item", [([], True), (["--user", "u1"], False)])
+def given_user_filter_when_overfetch_runs_then_it_knows_whether_every_bank_is_covered(
+        state, monkeypatch, argv, covers_every_item):
+    seen = {}
+    client = PerTokenClient({"a": _page(), "b": _page()})
+    monkeypatch.setattr(ft, "get_client", lambda: client)
+    monkeypatch.setattr(ft, "load_tokens", lambda: [
+        _token("a", "Chase", "it1"), _token("b", "Amex", "it2", owner="u2")])
+    monkeypatch.setattr(ft, "get_account_meta", lambda c, t: {})
+    monkeypatch.setattr(ft, "overfetch_due", lambda force: True)
+    monkeypatch.setattr(ft, "run_overfetch", lambda *a, **kw: seen.update(kw))
+
+    ft.main(["--no-persist", *argv])
+
+    assert seen == {"covers_every_item": covers_every_item}

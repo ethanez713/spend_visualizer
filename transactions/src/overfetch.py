@@ -53,7 +53,8 @@ def overfetch_due(force) -> bool:
     return (date.today() - date.fromisoformat(last)).days >= OVERFETCH_INTERVAL_DAYS
 
 
-def run_overfetch(client, tokens, raw_store: dict) -> dict:
+def run_overfetch(client, tokens, raw_store: dict, *,
+                  covers_every_item: bool = True) -> dict:
     """Full-window /transactions/get over the last 90 days; mutate `raw_store` in place.
 
     Adds missing records, overwrites changed ones (Plaid golden), flags — never
@@ -63,10 +64,10 @@ def run_overfetch(client, tokens, raw_store: dict) -> dict:
     merge (adds/overwrites are always safe), but that item covers nothing, so its
     records can never be falsely flagged. If every item fails, nothing is merged.
 
-    The cadence clock advances ONLY when every item succeeded: it records "the full
-    90-day window has been verified", which a partial run did not do. So ANY item
-    failure (not just a total outage) leaves the clock alone and the next run
-    re-checks the window.
+    The cadence clock advances ONLY when every linked item was fetched and succeeded: it
+    records "the full 90-day window has been verified", which a partial run did not do.
+    So any item failure, or ``covers_every_item=False`` (a ``--user`` run), leaves the
+    clock alone and the next full run re-checks the window.
     """
     today = date.today()
     start = today - timedelta(days=OVERFETCH_WINDOW_DAYS)
@@ -144,16 +145,15 @@ def run_overfetch(client, tokens, raw_store: dict) -> dict:
     # Checkpoint the merged store before advancing the cadence clock (mirrors
     # sync_item's store-then-cursor order): a crash in between re-runs the overfetch.
     save_raw_store(raw_store, preset=CHECKPOINT_PRESET)
-    # The clock means "the whole 90-day window has been verified". A partial run did
-    # NOT verify the failed item's accounts, so advancing would retire the safety net
-    # for data it never looked at — and a permanently broken item would never get
-    # re-checked. Leave it, so the next run re-runs the full window.
+    # A permanently broken item must keep being re-checked, not wait out the interval.
     if items_failed:
         print(
             f"  overfetch: {items_failed} item(s) failed — cadence clock NOT advanced; "
             "the full window will be re-checked next run.",
             file=sys.stderr,
         )
+    elif not covers_every_item:
+        print("  overfetch: only one user's banks were checked — cadence clock NOT advanced.")
     else:
         save_overfetch_state(today.isoformat())
     return {
