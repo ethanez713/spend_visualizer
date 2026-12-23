@@ -917,21 +917,22 @@ def main():
                     help="skip the Drive head adoption: treat the LOCAL categorized "
                          "store (and intent log) as authoritative and overwrite the "
                          "Drive copy (pushed as a new revision; old revisions survive)")
-    ap.add_argument("--review", action="store_true",
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--review", action="store_true",
                     help="interactively adjudicate flagged rows in --out-jsonl "
                          "(accept/reject/re-pick); does not re-run the audit")
-    ap.add_argument("--edit", action="store_true",
+    mode.add_argument("--edit", action="store_true",
                     help="interactively capture manual category edits (search a row, "
                          "pick a category, transaction- or merchant-scope) as intents "
                          "in --edits, applied immediately and replayed every run")
     ap.add_argument("--edits", default=DEFAULT_EDITS, metavar="PATH",
                     help="manual-edit intents JSONL, replayed as the final stage every "
                          "run (default: <data root>/…/manual_edits.jsonl)")
-    ap.add_argument("--claude-export", action="store_true",
+    mode.add_argument("--claude-export", action="store_true",
                     help="Claude audit ritual: export rows Claude hasn't reviewed to a "
                          "local queue file (no Drive, no network) and exit (use --full to "
                          "re-export every posted row)")
-    ap.add_argument("--claude-apply", action="store_true",
+    mode.add_argument("--claude-apply", action="store_true",
                     help="Claude audit ritual: apply a verdicts file as review flags "
                          "(source=claude), then re-persist (and push Drive unless --no-drive)")
     ap.add_argument("--claude-queue", default=DEFAULT_CLAUDE_QUEUE, metavar="PATH",

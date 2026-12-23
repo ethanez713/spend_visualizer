@@ -8,7 +8,7 @@ from src import rules
 from src.personal_rules import load_personal_rules
 
 GROCERIES = ["FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"]
-NONE = {"pos_prefix": [], "website": [], "keyword": []}
+NONE: dict[str, list] = {"pos_prefix": [], "website": [], "keyword": []}
 
 
 @pytest.fixture
