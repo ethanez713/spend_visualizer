@@ -1,6 +1,8 @@
 """Tests for store.py — JSONL round-trip, atomic/sorted writes, derive_csv, dedupe."""
 import json
 
+import pytest
+
 from persister.store import (
     dedupe_supersede,
     derive_csv,
@@ -62,6 +64,17 @@ def given_line_missing_key_when_load_then_skipped(tmp_path):
 def given_bytes_when_load_jsonl_bytes_then_parsed(make_record):
     blob = (json.dumps(make_record()) + "\n").encode("utf-8")
     assert load_jsonl_bytes(blob) == {"txn_1": make_record()}
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
+def given_unicode_line_separator_in_a_field_when_loaded_from_bytes_then_record_kept(
+        tmp_path, make_record, separator):
+    # save_jsonl writes non-ASCII unescaped, so these characters reach the file as-is.
+    path = tmp_path / "s.jsonl"
+    store = {"txn_1": make_record(name=f"CAFE{separator}BAR")}
+    save_jsonl(str(path), store)
+
+    assert load_jsonl_bytes(path.read_bytes()) == store
 
 
 def given_none_when_load_jsonl_bytes_then_empty(make_record):

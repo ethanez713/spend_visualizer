@@ -72,7 +72,9 @@ def load_jsonl_bytes(data: bytes | str | None,
     if not data:
         return {}
     text = data.decode("utf-8") if isinstance(data, bytes) else data
-    return _parse_jsonl_lines(text.splitlines(), key_field)
+    # Not splitlines(): that also breaks on U+2028, U+2029 and U+0085, which save_jsonl
+    # writes unescaped inside a record.
+    return _parse_jsonl_lines(text.split("\n"), key_field)
 
 
 def save_jsonl(path: str, store: dict[str, dict], key_field: str = "transaction_id") -> None:
