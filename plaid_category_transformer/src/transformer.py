@@ -57,7 +57,7 @@ from .incremental import (
 )
 from .llm import CategoryLLM
 from .manual import DEFAULT_EDITS, ManualIndex, apply_manual_edits, load_index, \
-    load_intents
+    load_intents, parse_intents
 from .paths import DATA_DIR as _DATA_DIR, DATA_ROOT as _DATA_ROOT
 from .rules import DEFAULT_MEMORY, MerchantMemory, RefundIndex, RuleHit, apply_rules
 from .schema import (
@@ -357,14 +357,14 @@ def _adopt_remote_edits(edits_path: str, secrets_dir: str = _SECRETS_DIR) -> Non
         )
     if not raw:
         return
-    remote_entries = [json.loads(line)
-                      for line in raw.decode("utf-8").splitlines() if line.strip()]
+    remote_entries = parse_intents(raw, "the Drive copy of the intent log")
     local_entries = load_intents(edits_path)
     remote_ids = {e.get("id") for e in remote_entries if e.get("id")}
     merged = remote_entries + [e for e in local_entries
                                if not e.get("id") or e["id"] not in remote_ids]
     if merged == local_entries:
         return
+    os.makedirs(os.path.dirname(os.path.abspath(edits_path)), exist_ok=True)
     tmp = edits_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         for entry in merged:

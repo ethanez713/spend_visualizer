@@ -213,26 +213,38 @@ def append_intent(path: str, intent: dict) -> dict:
     """Append one intent to the JSONL log (creating it on first use)."""
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(intent) + "\n")
+    with open(path, "a+b") as f:
+        size = f.seek(0, os.SEEK_END)
+        torn = False
+        if size:
+            f.seek(size - 1)
+            torn = f.read(1) != b"\n"      # an interrupted append: keep it off this line
+        f.write((b"\n" if torn else b"") + json.dumps(intent).encode() + b"\n")
     return intent
 
 
+def parse_intents(raw: bytes, origin: str) -> list[dict]:
+    """The log's entries in file order; a corrupt line is skipped LOUDLY, never fatal."""
+    out: list[dict] = []
+    for lineno, line in enumerate(raw.split(b"\n"), 1):
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            entry = None
+        if isinstance(entry, dict):
+            out.append(entry)
+        else:
+            _warn(f"skipping corrupt line {lineno} in {origin}")
+    return out
+
+
 def load_intents(path: str) -> list[dict]:
-    """Read the raw log in file order; a corrupt line is skipped LOUDLY, never fatal."""
     if not path or not os.path.isfile(path):
         return []
-    out: list[dict] = []
-    with open(path, encoding="utf-8") as f:
-        for lineno, line in enumerate(f, 1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                _warn(f"skipping corrupt line {lineno} in {path}")
-    return out
+    with open(path, "rb") as f:
+        return parse_intents(f.read(), path)
 
 
 def match_problem(scope, match: dict) -> str | None:
@@ -266,7 +278,10 @@ def resolve_intents(entries: list[dict]) -> list[dict]:
     for e in entries:
         if e.get("action") == "revoke":
             continue
-        eid = e.get("id", "?")
+        eid = e.get("id")
+        if not eid:
+            _warn("an intent has no id — skipped")
+            continue
         if e.get("action") == "dismiss":
             continue                      # not an edit: see resolve_dismissals
         if e.get("action") in ANALYZER_ACTIONS:

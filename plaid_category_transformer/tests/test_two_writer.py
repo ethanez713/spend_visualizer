@@ -16,6 +16,7 @@ import pytest
 import persister
 import src.transformer as tr
 from src.incremental import HASH_PENDING_LLM, SOURCE_HASH_FIELD
+from src.manual import append_intent, build_intent, load_intents
 
 
 class StubLLM:
@@ -175,3 +176,45 @@ def given_server_correction_and_desktop_audit_then_both_survive_the_cycle(
     assert server_store["txn_1"][SOURCE_HASH_FIELD] != HASH_PENDING_LLM
     # The desktop's log adopted the server's intent — the anti-revert guarantee.
     assert json.loads(Path(desktop.edits).read_text().splitlines()[0])["id"] == "ui-1"
+
+
+def _correction(make_record) -> dict:
+    return build_intent(scope="transaction", primary="FOOD_AND_DRINK",
+                        detailed="FOOD_AND_DRINK_COFFEE", record=make_record())
+
+
+def given_torn_line_in_the_shared_log_when_either_machine_runs_then_good_intents_apply(
+        machines, monkeypatch, make_record, capsys):
+    server, desktop = machines
+    torn = json.dumps(_correction(make_record))[:40]
+    good = json.dumps({**_correction(make_record), "note": "line\u2028separator"},
+                      ensure_ascii=False)
+    SharedDrive.files["manual_edits.jsonl"] = f"{torn}\n{good}\n[]\n".encode()
+
+    for machine in (server, desktop):
+        store = machine.run(monkeypatch)
+        assert store["txn_1"]["category_update_step"] == "manual"
+    assert "skipping corrupt line 1 in the Drive copy" in capsys.readouterr().err
+
+
+def given_interrupted_append_when_next_intent_is_added_then_it_is_not_lost(tmp_path, make_record):
+    log = tmp_path / "manual_edits.jsonl"
+    append_intent(str(log), _correction(make_record))
+    log.write_bytes(log.read_bytes() + b'{"id": "half')
+
+    added = append_intent(str(log), _correction(make_record))
+
+    assert load_intents(str(log))[-1] == added
+    assert len(load_intents(str(log))) == 2
+
+
+def given_no_data_directory_when_restoring_from_drive_then_the_log_is_created(
+        machines, monkeypatch, make_record, tmp_path):
+    server, desktop = machines
+    append_intent(server.edits, _correction(make_record))
+    server.run(monkeypatch)
+    desktop.edits = str(tmp_path / "fresh" / "data" / "manual_edits.jsonl")
+
+    store = desktop.run(monkeypatch)
+
+    assert store["txn_1"]["category_update_step"] == "manual"
