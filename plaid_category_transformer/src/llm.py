@@ -4,9 +4,9 @@ Runtime: ``instructor.from_openai`` over Ollama's OpenAI-compatible endpoint (JS
 mode); model/sampling ``qwen2.5:7b``, temperature=0 seed=0; batching per
 ``config.LLM_BATCH_SIZE`` (currently 1 — see config.py for why multi-row batches
 drifted); an ``_ensure_ready``/``_ping``/``_ensure_model`` startup and a TTY-aware
-``_spinner``. It runs on ALL selected rows (regardless of Stage 1) and is the final
-authority for them — it sees the most context. If Ollama is unavailable the whole stage
-skips gracefully (returns ``{}``) and the caller falls back to the mechanical result.
+``_spinner``. It runs on ALL selected rows (regardless of Stage 1) as a reviewer:
+``config.LLM_AUTHORITY`` decides what its answers may do. If Ollama is unavailable the whole
+stage skips gracefully (returns ``{}``) and the caller falls back to the mechanical result.
 
 The system prompt is the single source of truth for: (1) the row/signal schema
 (``schema.SCHEMA_PROMPT``), (2) the full vendored PFC taxonomy
@@ -25,6 +25,7 @@ import traceback
 import urllib.request
 from contextlib import contextmanager
 from typing import Optional
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel
 
@@ -39,6 +40,7 @@ __all__ = ["LLM_MODEL", "LLM_HOST", "LLM_SAMPLING", "LLM_BATCH_SIZE", "CategoryL
            "CategoryDecision", "CategoryAudit"]
 
 _DEBUG = False
+MAX_CONSECUTIVE_FAILURES = 3   # each one can cost minutes of timeouts and retries
 
 
 def _dbg(msg: str):
@@ -180,10 +182,10 @@ class CategoryLLM:
         self.host = host or LLM_HOST
         # Security baseline: a non-loopback host means transaction text leaves this
         # machine — that must never happen silently.
-        if not any(h in self.host for h in ("localhost", "127.0.0.1", "[::1]")):
+        if urlsplit(self.host).hostname not in ("localhost", "127.0.0.1", "::1"):
             print(f"  ⚠ LLM host {self.host!r} is NOT local — transaction data will "
                   "leave this machine on every LLM call.", file=sys.stderr)
-        # True once categorize() completed a full pass (every batch executed). The caller
+        # True once categorize() completed a full pass (every batch answered). The caller
         # uses this to distinguish "the LLM reviewed these rows" from "the stage skipped"
         # (Ollama down / crash) — skipped rows must not be stamped as audited.
         self.ran_ok = False
@@ -270,29 +272,40 @@ class CategoryLLM:
             mode=instructor.Mode.JSON,
         )
 
-        valid_index = {it["row_index"] for it in items}
         out: dict[int, CategoryDecision] = {}
         n = len(items)
         n_batches = (n + LLM_BATCH_SIZE - 1) // LLM_BATCH_SIZE
+        n_failed = consecutive_failures = 0
         for b in range(n_batches):
             batch = items[b * LLM_BATCH_SIZE:(b + 1) * LLM_BATCH_SIZE]
             prompt = _build_prompt(batch)
             eta = (len(prompt) / 4 + 400) / 25
             tag = f" (batch {b + 1}/{n_batches})" if n_batches > 1 else ""
-            with _spinner(f"Categorizing {len(batch)} row(s){tag}", eta_s=eta):
-                res: CategoryAudit = client.chat.completions.create(
-                    model=self.model,
-                    response_model=CategoryAudit,
-                    messages=[
-                        {"role": "system", "content": _SYSTEM_PROMPT},
-                        {"role": "user", "content": prompt},
-                    ],
-                    **LLM_SAMPLING,
-                    max_retries=2,
-                )
+            try:
+                with _spinner(f"Categorizing {len(batch)} row(s){tag}", eta_s=eta):
+                    res: CategoryAudit = client.chat.completions.create(
+                        model=self.model,
+                        response_model=CategoryAudit,
+                        messages=[
+                            {"role": "system", "content": _SYSTEM_PROMPT},
+                            {"role": "user", "content": prompt},
+                        ],
+                        **LLM_SAMPLING,
+                        max_retries=2,
+                    )
+            except Exception as e:  # noqa: BLE001 — one bad answer must not lose the others
+                n_failed += 1
+                consecutive_failures += 1
+                print(f"  LLM: batch {b + 1}/{n_batches} failed ({type(e).__name__}: {e})")
+                if consecutive_failures == MAX_CONSECUTIVE_FAILURES:
+                    print("  LLM: giving up on the remaining rows this run.")
+                    break
+                continue
+            consecutive_failures = 0
+            in_batch = {it["row_index"] for it in batch}
             for d in res.decisions:
-                if d.row_index not in valid_index:
-                    _dbg(f"dropping decision with unknown row_index {d.row_index}")
+                if d.row_index not in in_batch:
+                    _dbg(f"dropping decision for row {d.row_index}, not in this batch")
                     continue
                 if not pfc_taxonomy.is_valid(d.primary, d.detailed):
                     # Salvage a valid primary with a bad/hallucinated detailed by snapping
@@ -306,5 +319,5 @@ class CategoryLLM:
                     d.detailed = other
                 out.setdefault(d.row_index, d)
             _dbg(f"batch {b + 1}/{n_batches}: {len(res.decisions)} decision(s)")
-        self.ran_ok = True  # every batch executed — a complete pass
+        self.ran_ok = not n_failed
         return out
