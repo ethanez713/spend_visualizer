@@ -399,8 +399,8 @@ def edit_world(review_world, monkeypatch, tmp_path):
 def given_an_edit_session_with_changes_when_drive_on_then_it_finishes_and_pushes(edit_world):
     tr.edit_run(**edit_world, do_drive=True)
 
-    assert FakePushDriveSync.pushes == [tr.DRIVE_JSONL_NAME, "transactions_categorized.csv",
-                                        "flagged_for_review.csv", "manual_edits.jsonl"]
+    assert FakePushDriveSync.pushes == ["manual_edits.jsonl", tr.DRIVE_JSONL_NAME,
+                                        "transactions_categorized.csv", "flagged_for_review.csv"]
 
 
 def given_an_edit_session_when_no_drive_then_it_finishes_and_pushes_nothing(edit_world, capsys):

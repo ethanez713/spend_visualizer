@@ -93,6 +93,7 @@ DEFAULT_CLAUDE_VERDICTS = os.path.join(_SECRETS_DIR, "claude_audit_verdicts.json
 
 DRIVE_FOLDER = "transactions_archive"
 DRIVE_JSONL_NAME = "transactions_categorized.jsonl"
+DRIVE_EDITS_NAME = "manual_edits.jsonl"
 
 
 def load_input(path: str) -> dict[str, dict]:
@@ -346,7 +347,7 @@ def _adopt_remote_edits(edits_path: str, secrets_dir: str = _SECRETS_DIR) -> Non
     """
     from persister import DrivePullError, DriveSync
     try:
-        raw = DriveSync("manual_edits.jsonl", folder_name=DRIVE_FOLDER,
+        raw = DriveSync(DRIVE_EDITS_NAME, folder_name=DRIVE_FOLDER,
                         secrets_dir=secrets_dir).pull()
     except DrivePullError as e:
         sys.exit(
@@ -660,24 +661,27 @@ def _drive_push_outputs(out_jsonl: str, out_csv: str, flags_csv: str,
                         edits_path: str | None = None) -> None:
     """Push the output files to Drive as new revisions (shared by run/review).
 
-    The manual-edits intent log rides along when present: it is SOURCE data the store is
-    rebuilt from, so it gets the same off-machine durability as the store itself. It is
-    locally authored and append-only, so it needs no divergence gate — a plain push.
+    The intent log goes first, and a failure stops there: the other machine reverts a
+    corrected row whose intent it cannot see, so the store must never arrive ahead of the
+    log. Any failed upload exits non-zero; the local files are already saved.
     """
     print("  ⚠ Drive sync ON — the categorized store will leave this machine "
           "(Google Drive). Use --no-drive to keep it local.")
     from persister import DriveSync
-    link = DriveSync(DRIVE_JSONL_NAME, folder_name=DRIVE_FOLDER,
-                     secrets_dir=_SECRETS_DIR).push(out_jsonl, mime="application/x-ndjson")
-    if link:
-        print(f"  Drive: pushed JSONL → {link}")
-    DriveSync("transactions_categorized.csv", folder_name=DRIVE_FOLDER,
-              secrets_dir=_SECRETS_DIR).push(out_csv, mime="text/csv")
-    DriveSync("flagged_for_review.csv", folder_name=DRIVE_FOLDER,
-              secrets_dir=_SECRETS_DIR).push(flags_csv, mime="text/csv")
+    jsonl, csv = "application/x-ndjson", "text/csv"
+    uploads = [(DRIVE_JSONL_NAME, out_jsonl, jsonl),
+               ("transactions_categorized.csv", out_csv, csv),
+               ("flagged_for_review.csv", flags_csv, csv)]
     if edits_path and os.path.isfile(edits_path):
-        DriveSync("manual_edits.jsonl", folder_name=DRIVE_FOLDER,
-                  secrets_dir=_SECRETS_DIR).push(edits_path, mime="application/x-ndjson")
+        uploads.insert(0, (DRIVE_EDITS_NAME, edits_path, jsonl))
+    for name, path, mime in uploads:
+        link = DriveSync(name, folder_name=DRIVE_FOLDER,
+                         secrets_dir=_SECRETS_DIR).push(path, mime=mime)
+        if not link:
+            sys.exit(f"  Drive: STOP — uploading {name} failed (reason above), so it and "
+                     "anything after it were not pushed. The local files are saved; the next "
+                     "Drive-enabled run pushes them.")
+        print(f"  Drive: pushed {name} → {link}")
 
 
 def review_run(*, out_jsonl: str, out_csv: str, flags_csv: str,

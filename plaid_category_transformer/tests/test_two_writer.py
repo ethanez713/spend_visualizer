@@ -218,3 +218,24 @@ def given_no_data_directory_when_restoring_from_drive_then_the_log_is_created(
     store = desktop.run(monkeypatch)
 
     assert store["txn_1"]["category_update_step"] == "manual"
+
+
+@pytest.mark.parametrize("failing", ["manual_edits.jsonl", tr.DRIVE_JSONL_NAME])
+def given_an_upload_fails_when_run_then_exits_nonzero_and_no_correction_is_undone(
+        machines, monkeypatch, make_record, failing):
+    server, desktop = machines
+    append_intent(server.edits, _correction(make_record))
+
+    class FailingDrive(FakeDriveSync):
+        def push(self, local_path, mime="application/x-ndjson"):
+            return None if self.file_name == failing else super().push(local_path, mime)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(persister, "DriveSync", FailingDrive)
+        with pytest.raises(SystemExit, match=failing):
+            server.run(broken)
+    desktop.run(monkeypatch)
+    store = server.run(monkeypatch)
+
+    assert store["txn_1"]["category_update_step"] == "manual"
+    assert _head()["txn_1"]["category_update_step"] == "manual"
