@@ -23,13 +23,12 @@ Google libs are only for the Drive path (imported lazily).
 ```bash
 cd persister
 python3 -m venv .venv
-./.venv/bin/pip install -r requirements.txt      # Google libs (Drive path)
-./.venv/bin/pip install -r requirements-dev.txt  # pytest
-./.venv/bin/pip install -e .                      # exposes `import persister`
+./.venv/bin/pip install --require-hashes -r requirements.lock.txt  # Google libs + pytest
+./.venv/bin/pip install --no-deps -e .                             # exposes `import persister`
 ```
 
 The two sibling projects install it editable so edits propagate:
-`./venv/bin/pip install -e ../persister`.
+`./venv/bin/pip install --no-deps -e ../persister`.
 
 ## Public API
 
@@ -39,7 +38,7 @@ from persister import (
     reconcile, ReconcileReport,                                              # reconcile
     compute_window, Window,                                                  # windows
     merge_golden,                                                            # merge
-    DriveSync, AppendOnlyError,                                              # drive_sync
+    DriveSync, DrivePullError, AppendOnlyError,                              # drive_sync
     log_reconcile,                                                           # audit
     csv_safe,                                                                # csv_safe
 )
@@ -59,7 +58,7 @@ from persister import (
 | `DriveSync(...).list_revisions()` | List the file's revision history (`{id, modifiedTime, size}`) for audit / rollback. |
 | `DriveSync(...).pull_revision(rev_id)` | Download the full bytes of a **prior** revision. Diff two via `load_jsonl_bytes` + `reconcile`. |
 | `DriveSync(...).restore_revision(rev_id)` | Roll back by re-pushing an old revision as a **new** head revision (history preserved). |
-| `log_reconcile(path, report, *, source)` | Append one audit line to `.secrets/reconcile_log.jsonl`. |
+| `log_reconcile(path, report, *, source)` | Append one audit line (0600) to the caller's log. |
 
 ### Append-only — the library cannot delete Drive data
 
@@ -74,10 +73,10 @@ delete files yourself in the Drive UI if you ever need to.
 Standalone, mostly for testing / manual ops (real callers use the library API):
 
 ```bash
-./.venv/bin/python persist.py window    --store ../transactions/data/transactions.jsonl
-./.venv/bin/python persist.py reconcile --store ../transactions/data/transactions.jsonl \
+./.venv/bin/python persist.py window    --store <data root>/transactions/data/transactions.jsonl
+./.venv/bin/python persist.py reconcile --store <data root>/transactions/data/transactions.jsonl \
                                         --secrets-dir ../transactions/.secrets [--no-drive]
-./.venv/bin/python persist.py push      --store ../transactions/data/transactions.jsonl \
+./.venv/bin/python persist.py push      --store <data root>/transactions/data/transactions.jsonl \
                                         --secrets-dir ../transactions/.secrets [--no-drive]
 ```
 
@@ -98,7 +97,8 @@ one-line "data leaving machine" notice. Least-privilege Google scope: `drive.fil
 
 ## Security
 
-- **Offline by default** — the core path makes zero network calls; Drive is opt-in.
+- **Offline core** — load, save, reconcile and merge make no network calls; only
+  `DriveSync` does.
 - **Secrets** (`client_secret.json`, `token.json`) live in `.secrets/` (0700; files 0600),
   gitignored. Atomic writes re-assert 0600 on every write.
 - **Least privilege** — `drive.file` scope: the app only sees files it created (hence the

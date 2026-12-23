@@ -145,8 +145,6 @@ def dedupe_supersede(store: dict[str, dict]) -> dict[str, dict]:
     A posted (non-pending) record references the pending one it replaced via
     ``pending_transaction_id``; that pending row (whose store key == the referenced id)
     is the only thing dropped. Keep-last-per-key is already implied by dict keying.
-
-    Ported from ``spend_analyzer/ingest/dedupe.py`` ``drop_settled_pending``.
     """
     superseded = {
         r.get("pending_transaction_id")

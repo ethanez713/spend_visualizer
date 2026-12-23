@@ -9,7 +9,7 @@ network). They verify a real Drive round-trip: create → push → pull → upda
 
 ## Run (guarded — this sends data to Google Drive)
 ```bash
-./.venv/bin/python -m pytest integration_tests -s
+./.venv/bin/python integration_tests/live_roundtrip.py
 ```
 
 ⚠ This egresses data to Google Drive. Credentials in `.secrets/` are gitignored. Ask the

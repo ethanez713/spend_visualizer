@@ -4,9 +4,6 @@ A leading ``=``, ``+``, ``-``, ``@``, tab, or CR makes Excel / Google Sheets tre
 a text cell as a formula, which can execute on open. Prefix such *text* cells with
 a single quote to neutralise them. Numeric cells (int/float/bool) are left untouched,
 so a negative amount like ``-42.5`` stays numeric instead of becoming text.
-
-Copied from ``transactions/src/fetch_transactions.py`` ``_csv_safe`` (single source
-of the same guard across the sibling projects).
 """
 from __future__ import annotations
 
