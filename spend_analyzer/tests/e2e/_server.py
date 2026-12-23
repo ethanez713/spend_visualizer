@@ -37,7 +37,7 @@ def build_isolated_env(base: Path) -> dict[str, str]:
     cfg.mkdir()
     # SPEND_ANALYZER_CONFIG_DIR redirects the project AND the personal config, so
     # the temp dir needs both: taxonomy from the repo, accounts/budget from the data root.
-    for src in (REAL_CONFIG / "taxonomy.yaml", PERSONAL_CONFIG_DIR / "accounts.yaml",
+    for src in (REAL_CONFIG / "taxonomy.yaml", REAL_CONFIG / "budget_model.yaml", PERSONAL_CONFIG_DIR / "accounts.yaml",
                 PERSONAL_CONFIG_DIR / "budget.yaml"):
         if src.exists():
             shutil.copy(src, cfg / src.name)
@@ -54,6 +54,7 @@ def build_isolated_env(base: Path) -> dict[str, str]:
     # transformer_root, so the app gets a throwaway data root seeded with copies.
     data_root = base / "data_root"
     for rel in (Path("plaid_category_transformer/data/manual_edits.jsonl"),
+                Path("plaid_category_transformer/data/merchant_memory.json"),
                 Path("spend_analyzer/data/budget_ledger.csv")):
         (data_root / rel.parent).mkdir(parents=True, exist_ok=True)
         if (DATA_ROOT / rel).exists():

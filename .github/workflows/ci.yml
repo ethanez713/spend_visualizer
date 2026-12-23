@@ -3,8 +3,9 @@ name: CI
 # Offline test suites for all six components. Every component is isolated in its
 # own venv and installed from its HASH-LOCKED tree (`--require-hashes`), mirroring
 # the project's supply-chain posture. The tests are offline by design — no network,
-# no real data — so they need no secrets and no data root. The opt-in browser e2e
-# suite (spend_analyzer/tests/e2e) is excluded by the component's pytest addopts.
+# no real data — so they need no secrets and no data root. spend_analyzer's UI tests
+# need an archive to open, so that job generates a synthetic one. The opt-in browser
+# e2e suite (spend_analyzer/tests/e2e) is excluded by the component's pytest addopts.
 
 on:
   push:
@@ -59,6 +60,12 @@ jobs:
       - name: Install persister (sibling, editable)
         if: matrix.persister == 'sibling'
         run: ./.civenv/bin/pip install --no-deps -e ../persister
+
+      - name: Generate a synthetic archive for the UI tests
+        if: matrix.component == 'spend_analyzer'
+        run: |
+          ./.civenv/bin/python -m tools.gen_demo_data --out "$RUNNER_TEMP/demo"
+          echo "SPEND_VISUALIZER_DATA=$RUNNER_TEMP/demo" >> "$GITHUB_ENV"
 
       - name: Run offline test suite
         run: ./.civenv/bin/python -m pytest -q

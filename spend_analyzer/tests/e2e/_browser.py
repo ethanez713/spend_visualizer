@@ -11,8 +11,7 @@ CHART_IFRAME = 'iframe[title="streamlit_plotly_events.plotly_events"]'
 # this trail changing — used both to read the trail and to wait for a drill to land.
 _CRUMB_BUTTONS = 'div[class*="st-key-crumb_"] button'
 
-# Glide-data-grid geometry (Streamlit 1.40 defaults). The probe test validated
-# these against the live DOM; revisit if a Streamlit upgrade changes the grid.
+# Glide-data-grid geometry; revisit if a Streamlit upgrade changes the grid.
 GRID_HEADER_H = 35
 GRID_ROW_H = 35
 
