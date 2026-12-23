@@ -21,6 +21,7 @@ import pandas as pd
 import streamlit as st
 
 from config_io import DATA_ROOT
+from private_files import write_private
 
 HIDDEN_KEY = "hidden_rules"          # list[{"dim","value","label"}]
 
@@ -41,18 +42,18 @@ def _load() -> list[dict]:
         return []
     if not isinstance(data, list):
         return []
-    # Keep only well-formed rule dicts — a hand-edited file shouldn't crash the app.
-    return [r for r in data if isinstance(r, dict) and "dim" in r and "value" in r]
+    # A hand-edited file must not crash the app: a rule needs a dim and a value to mean
+    # anything, and a repeated one would draw two widgets under one key.
+    rules = {(str(r["dim"]), str(r["value"])): {**r, "label": str(r.get("label") or r["value"])}
+             for r in data if isinstance(r, dict) and "dim" in r and "value" in r}
+    return list(rules.values())
 
 
 def _save(rules: list[dict]) -> None:
-    """Write the hide rules durably (owner-only), best-effort."""
     try:
-        DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-        STORE.write_text(json.dumps(rules, indent=2), encoding="utf-8")
-        os.chmod(STORE, 0o600)
-    except OSError:
-        pass                                    # a read-only FS must not break the UI
+        write_private(STORE, json.dumps(rules, indent=2))
+    except OSError as e:
+        st.toast(f"Hidden items are not saved: {e}")
 
 
 def hidden_rules() -> list[dict]:

@@ -33,9 +33,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import os
 import sys
-import tempfile
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -49,6 +47,7 @@ import budget_table  # noqa: E402
 import manual_edits  # noqa: E402
 from config_io import data_root, load_app_config, load_budget  # noqa: E402
 from ingest.load import load_sources  # noqa: E402
+from private_files import write_private  # noqa: E402
 
 EXCLUDED = "EXCLUDED"
 WARNING = "⚠"
@@ -981,24 +980,6 @@ def read_heads(directory: Path) -> dict[str, list[dict]]:
 
 def _dumps(rows: list[dict]) -> str:
     return "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows)
-
-
-def write_private(path: Path, text: str) -> None:
-    """Atomic replace, directory 0700, file 0600."""
-    directory = path.parent
-    directory.mkdir(parents=True, exist_ok=True)
-    os.chmod(directory, 0o700)
-    fd, tmp_name = tempfile.mkstemp(dir=directory, suffix=".tmp")
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
-    os.chmod(path, 0o600)
 
 
 def _write_if_changed(path: Path, text: str) -> None:

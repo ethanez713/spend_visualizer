@@ -50,3 +50,10 @@ def test_given_saved_file_when_written_then_owner_only_perms():
     import stat
     state._save([{"dim": "tier1", "value": "X", "label": "X"}])
     assert stat.S_IMODE(state.STORE.stat().st_mode) == 0o600
+
+
+def test_given_hand_written_rules_when_loaded_then_a_label_is_filled_in_and_repeats_dropped():
+    state.STORE.write_text(json.dumps([{"dim": "tier1", "value": "Rent"},
+                                       {"dim": "tier1", "value": "Rent", "label": "Rent"}]),
+                           encoding="utf-8")
+    assert state._load() == [{"dim": "tier1", "value": "Rent", "label": "Rent"}]

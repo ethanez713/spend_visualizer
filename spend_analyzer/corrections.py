@@ -13,20 +13,23 @@ the fix belongs:
 The report is copy/paste-able into the collector, and for local fixes we also
 emit a ready-to-paste taxonomy.yaml snippet.
 
-Persisted append-only to data/corrections.jsonl (gitignored, 0600) so a queue
-survives reloads but never leaves the machine.
+Persisted to corrections.jsonl under the data root, so a queue survives reloads but
+never leaves the machine.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 from config_io import DATA_ROOT
+from private_files import write_private
 
 ROOT = Path(__file__).resolve().parent
 # Test hook: e2e runs point this at a throwaway dir so a browser-driven app
@@ -52,20 +55,6 @@ FIELD_LAYER = {
 }
 
 
-def _ensure_store() -> None:
-    DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    try:
-        os.chmod(DATA_DIR, 0o700)
-    except OSError:
-        pass
-    if not STORE.exists():
-        STORE.touch()
-    try:
-        os.chmod(STORE, 0o600)
-    except OSError:
-        pass
-
-
 def suggest_layer(changed_fields: list[str]) -> str:
     """Heuristic: any source-owned field implies an upstream fix."""
     for f in changed_fields:
@@ -83,7 +72,6 @@ def add_correction(
     layer: str | None = None,
     note: str = "",
 ) -> dict:
-    _ensure_store()
     changed = [k for k, v in suggestion.items() if str(v) != str(original.get(k, ""))]
     rec = {
         "id": uuid.uuid4().hex[:8],
@@ -96,16 +84,19 @@ def add_correction(
         "layer": layer or suggest_layer(changed),
         "note": note,
     }
-    with STORE.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(rec) + "\n")
+    _write([*load_corrections(), rec])
     return rec
+
+
+def _write(corrections: list[dict]) -> None:
+    write_private(STORE, "".join(json.dumps(c) + "\n" for c in corrections))
 
 
 def load_corrections() -> list[dict]:
     if not STORE.exists():
         return []
     out = []
-    for line in STORE.read_text(encoding="utf-8").splitlines():
+    for line in STORE.read_text(encoding="utf-8").split("\n"):
         line = line.strip()
         if not line:
             continue
@@ -117,16 +108,11 @@ def load_corrections() -> list[dict]:
 
 
 def clear_corrections() -> None:
-    _ensure_store()
-    STORE.write_text("", encoding="utf-8")
+    _write([])
 
 
 def delete_correction(cid: str) -> None:
-    keep = [c for c in load_corrections() if c["id"] != cid]
-    _ensure_store()
-    with STORE.open("w", encoding="utf-8") as fh:
-        for c in keep:
-            fh.write(json.dumps(c) + "\n")
+    _write([c for c in load_corrections() if c["id"] != cid])
 
 
 def to_dataframe(corrections: list[dict]) -> pd.DataFrame:
@@ -177,14 +163,13 @@ def report_markdown(corrections: list[dict]) -> str:
 
 def _taxonomy_snippet(local_items: list[dict]) -> str:
     """Ready-to-paste merchant_overrides for the local (taxonomy.yaml) fixes."""
-    overrides = []
+    overrides = {}
     for c in local_items:
-        merchant = c["target"].get("merchant") or c["original"].get("merchant_name")
+        merchant = c["target"].get("merchant")
         spec = {k: c["suggestion"][k] for k in ("tier1", "tier2") if k in c["suggestion"]}
         if merchant and spec:
-            kv = ", ".join(f"{k}: {v!r}" for k, v in spec.items())
-            overrides.append(f"  '(?i){merchant}': {{{kv}}}")
+            overrides[f"(?i){re.escape(merchant)}"] = spec
     if not overrides:
         return ""
-    return "```yaml\n# paste into config/taxonomy.yaml under merchant_overrides:\n" \
-           "merchant_overrides:\n" + "\n".join(overrides) + "\n```\n"
+    snippet = yaml.safe_dump({"merchant_overrides": overrides}, allow_unicode=True, sort_keys=False)
+    return f"```yaml\n# paste into config/taxonomy.yaml:\n{snippet}```\n"

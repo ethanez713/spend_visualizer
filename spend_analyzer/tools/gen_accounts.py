@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config_io import DATA_ROOT, PERSONAL_CONFIG_DIR, load_app_config  # noqa: E402
 from ingest import ingest  # noqa: E402
+from private_files import write_private  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 # accounts.yaml is personal data: it lives under the external data root.
@@ -94,16 +95,15 @@ def main() -> int:
     identity = collector_identity()
     for acct_id, n in counts.most_common():
         ident = {**_PLACEHOLDER, **identity.get(acct_id or "", {})}
-        lines.append(f"  {acct_id}:")
-        lines.append(f"    person: {owners.get(acct_id, 'Unknown')}")
+        lines.append(f"  {_yaml_str(str(acct_id))}:")
+        lines.append(f"    person: {_yaml_str(owners.get(acct_id) or 'Unknown')}")
         lines.append(f"    name: {_yaml_str(ident['name'])}")
-        lines.append(f"    type: {ident['type']}      # depository | credit | loan | investment")
+        lines.append(f"    type: {_yaml_str(ident['type'])}      # depository | credit | loan | investment")
         lines.append(f"    subtype: {_yaml_str(ident['subtype'])}")
         lines.append(f"    institution: {_yaml_str(ident['institution'])}")
         lines.append("    include: true")
         lines.append(f"    # {n} transactions in current archive")
-    ACCOUNTS.parent.mkdir(parents=True, exist_ok=True)
-    ACCOUNTS.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_private(ACCOUNTS, "\n".join(lines) + "\n")
     print(f"wrote {ACCOUNTS} ({len(counts)} accounts)")
     return 0
 
