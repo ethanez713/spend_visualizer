@@ -248,6 +248,10 @@ def generate(out: Path, months: int, seed: int) -> Path:
             fh.write(json.dumps(r) + "\n")
     (store.parent / "manual_edits.jsonl").write_text("", encoding="utf-8")
 
+    memory = {f"ent:{_mid(name)}": {"primary": primary, "detailed": detailed}
+              for group in MERCHANTS.values() for name, primary, detailed, *_ in group[:1]}
+    (store.parent / "merchant_memory.json").write_text(json.dumps(memory, indent=2), encoding="utf-8")
+
     exports = out / "sheet_exports"
     exports.mkdir(exist_ok=True)
     first_sheet = {"since": (end - timedelta(days=120)).isoformat(),

@@ -70,13 +70,21 @@ def status() -> str | None:
         return str(e)
 
 
+def merchant_memory_path() -> Path:
+    """What the categorizer has learned is this machine's, not the data root's. A data root
+    that brings its own (the synthetic demo) is shown with that instead, so no real merchant
+    appears beside demo data."""
+    own = DATA_ROOT / "plaid_category_transformer" / "data" / "merchant_memory.json"
+    return own if own.is_file() else Path(_transformer_root()) / ".secrets" / "merchant_memory.json"
+
+
 def tables_sig() -> tuple:
     """Cache key: rule tables + memory + archive stats (mtime/size)."""
     sig = []
     try:
         root = Path(_transformer_root())
         for p in (root / "src" / "config.py",
-                  root / ".secrets" / "merchant_memory.json",
+                  merchant_memory_path(),
                   DATA_ROOT / "plaid_category_transformer" / "config" / "personal_rules.json"):
             s = p.stat() if p.exists() else None
             sig.append((str(p), s.st_mtime if s else 0.0, s.st_size if s else 0))
@@ -136,10 +144,9 @@ def rule_details() -> dict[str, dict]:
     return details
 
 
-def _memory(read_path: bool = True):
+def _memory():
     _, t_rules = _import_transformer()
-    path = str(Path(_transformer_root()) / ".secrets" / "merchant_memory.json")
-    return t_rules.MerchantMemory(path if read_path else None, read_only=True)
+    return t_rules.MerchantMemory(str(merchant_memory_path()), read_only=True)
 
 
 def merchant_memory_entries(memory=None) -> list[dict]:
