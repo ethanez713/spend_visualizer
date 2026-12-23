@@ -4,7 +4,7 @@ A *generic* persistence/reconcile/sync library: it operates on lists/dicts of re
 keyed by a configurable ``key_field`` (default ``transaction_id``) and knows nothing
 about Plaid. Both ``transactions`` and ``plaid_category_transformer`` import it.
 
-Public API (see PLAN.md):
+Public API:
     store    — load_jsonl / load_jsonl_bytes / save_jsonl / derive_csv / dedupe_supersede
     reconcile — reconcile → ReconcileReport
     windows  — compute_window → Window

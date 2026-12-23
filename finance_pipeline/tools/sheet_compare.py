@@ -301,9 +301,6 @@ def render(c: Comparison, published: dict[str, float], top: int) -> str:
 
 
 def records(c: Comparison, published: dict[str, float]) -> list[dict]:
-    def row(r: Row) -> dict:
-        return {"date": r.date.isoformat(), "source": r.source, "description": r.desc,
-                "category": r.category, "net": r.net, "note": r.note, "ref": r.ref}
     candidates, contested = rule_suggestions(c)
     found = [{"kind": "summary", "first": c.first.isoformat(), "last": c.last.isoformat(),
               "sheet_rows": len(c.sheet_rows), "ledger_rows": len(c.ledger_rows),
@@ -313,11 +310,11 @@ def records(c: Comparison, published: dict[str, float]) -> list[dict]:
     found += [{"kind": "category_diff", **g} for g in category_diffs(c)]
     found += [{"kind": "person_diff", "ledger": a, "sheet": b, "rows": n}
               for (a, b), n in source_diffs(c).items()]
-    found += [{"kind": "sheet_only", **row(r)} for r in c.sheet_only]
-    found += [{"kind": "ledger_only", **row(r)} for r in c.ledger_only]
-    found += [{"kind": "duplicate_suspect", "row": row(s), "repeats": row(t)}
+    found += [{"kind": "sheet_only", **_row_dict(r)} for r in c.sheet_only]
+    found += [{"kind": "ledger_only", **_row_dict(r)} for r in c.ledger_only]
+    found += [{"kind": "duplicate_suspect", "row": _row_dict(s), "repeats": _row_dict(t)}
               for s, t in duplicate_suspects(c)]
-    found += [{"kind": "sign_flip_suspect", "sheet": row(s), "ledger": row(l)}
+    found += [{"kind": "sign_flip_suspect", "sheet": _row_dict(s), "ledger": _row_dict(l)}
               for s, l in sign_flip_suspects(c)]
     found += [{"kind": "rule_candidate", **e} for e in candidates]
     found += [{"kind": "contested_merchant", **e} for e in contested]
