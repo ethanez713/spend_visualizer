@@ -54,10 +54,10 @@ it never edits records — category fixes append INTENTS to the transformer's lo
   A rule the user writes in the UI is a description-scope intent in the manual-edit
   log, never an edit to those tables; its form shows the rows it would cover before
   it saves, because a phrase one token short sweeps in other payees.
-- UI: the look and behaviour follow the Ethan design system (`~/ethan_design_system`,
-  start at its `readme.md`); `theme.py` is the only place tokens are mapped, and views
+- UI: `theme.py` is the only place tokens are mapped, and views
   take colours and chart styling from it as `theme.<TOKEN>`, which resolves against
-  the viewer's active theme (light or dark) — never a hex, never a theme branch. Sentence case, no emoji, Markdown money via
+  the viewer's active theme (light or dark) — never a hex, never a theme
+  branch. Sentence case, no emoji, Markdown money via
   `viz.money_md` (two bare `$` in one caption render as LaTeX).
 - Only the open page renders (`st.navigation`), so a UI test opens the page it asserts on
   (`tests/ui/_harness.go`). Don't move views into `st.tabs`: the

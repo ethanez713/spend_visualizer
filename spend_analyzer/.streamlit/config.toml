@@ -1,4 +1,4 @@
-# Offline by default (security baseline): no telemetry leaving the machine.
+# No telemetry leaving the machine.
 [browser]
 gatherUsageStats = false
 
@@ -12,7 +12,7 @@ headless = true
 # (deploy/RUNBOOK.md), never bound to a public interface; harmless on the
 # desktop, where the browser is local anyway.
 address = "127.0.0.1"
-# Serves ./static (the self-hosted webfonts), so the page loads nothing from a CDN.
+# Serves ./static (the self-hosted webfonts), so no font is loaded from a CDN.
 enableStaticServing = true
 
 # What Streamlit's own widgets and canvas tables take from the design system;

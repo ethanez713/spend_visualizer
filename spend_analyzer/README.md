@@ -1,55 +1,47 @@
 # Spend Analyzer
 
-A **standalone local web app** that turns the rich Plaid transaction archive
-produced by the separate `transactions` collector into interactive spending
-views. Built to `PLAN.md`.
+A local Streamlit app over the transaction archive the rest of this repo produces:
+spending, budget, cash flow, merchants, and the review queue that keeps categories right.
+It reads the archive read-only and never calls Plaid.
 
-Signature feature: a **category-granularity control** (discrete tiers in v1,
-continuous top-K later). Categorization uses a **faceted tag model** — a
-transaction is placed many ways at once but has exactly one value within any
-single lens, so sums always tie out.
+Every transaction has exactly one value in any grouping (necessity, category, subcategory,
+merchant, month, person), so every view sums to the same total. `tests/test_cube.py` checks it.
 
-**Stack:** Python · Streamlit · DuckDB · pandas · pyyaml · plotly. Local, single
-user, **offline by default** (reads the archive read-only; never calls Plaid or
-the network).
+**Stack:** Python, Streamlit, DuckDB, pandas, Plotly.
 
-## Architecture (three loosely-coupled stages)
+## Architecture
 
 ```
-COLLECT (transactions repo, Plaid)  →  INGEST (this repo)  →  ANALYZE (this repo)
-   owns Plaid                           load · dedupe ·         tags · cube ·
-   the only contract is the             normalize · flow        rollup · views
-   archive FILE (read-only)             CanonicalTransaction[]   (Streamlit)
+archive file (read-only)  →  ingest/  →  enrich.py  →  cube.py  →  views/
+                             dedupe,     categories,   one rollup   one module
+                             normalize   flow, people  engine       per page
 ```
 
-INGEST/ANALYZE never import collector code and never call Plaid. The collector
-writes atomically; the analyzer caches by file mtime/size ⇒ the two run on fully
-independent schedules with no locks or coordination.
+The archive file is the only contract with the collector, so the two run on independent
+schedules. The one coupling is deliberate: category edits go through the transformer's own
+`src/manual.py`, so the app and the categorizer cannot disagree about what an edit means.
 
 | Module | Role |
 |---|---|
-| `ingest/` | `sources → CanonicalTransaction[]` (load, dedupe, normalize). Extractable into its own component later. |
-| `taxonomy.py` | Load `taxonomy.yaml`; resolve atom → category tags; exclusions; merchant overrides. |
-| `enrich.py` | Resolve tags + facets (person, geo, recurrence, channel, time); finalize flow; build the cube DataFrame. |
-| `cube.py` | DuckDB table + the single parameterized rollup engine + future top-K frontier. |
-| `data.py` | Assemble configs → `Cube` + QC (pure, testable). |
-| `ledger.py` | Load the optional external budget ledger CSV (Budget tab's alternative source). |
-| `views/` | One module per view. |
-| `periods.py`, `insights.py`, `recurring.py` | Pure logic behind the period presets, period-over-period comparisons, and recurring cadence. |
-| `theme.py` | The design system (`~/ethan_design_system`) mapped onto Streamlit, Plotly and the table styler. |
-| `app.py` | Streamlit shell: global filters + the view switcher. |
-| `config/` | `taxonomy.yaml`, `app.yaml` (project config). Personal config (`accounts.yaml`, `budget.yaml`) lives under the data root. |
-| `tools/` | `gen_taxonomy.py`, `gen_accounts.py` bootstrap generators. |
+| `ingest/` | Archive lines to deduplicated `CanonicalTransaction`s |
+| `taxonomy.py`, `enrich.py` | Category tiers, income/spend/excluded, recurrence, merchant merges |
+| `cube.py`, `data.py` | The rollup engine, and the assembly of config + archive + edits into it |
+| `budget_model.py`, `budget_edits.py`, `budget_table.py` | Budget category of every row, household overrides, the budget figures |
+| `manual_edits.py`, `merchant_merge.py`, `signoff.py` | Decisions made in the app, appended to the transformer's intent log |
+| `ledger.py`, `legacy.py` | Optional external ledger, and imported history from before the archive |
+| `sheet_merge/` | Three-way merge between uploaded Google Sheets and budget edits |
+| `periods.py`, `insights.py`, `recurring.py` | Period arithmetic, comparisons, next expected charge |
+| `rules_bridge.py` | Read-only view of the transformer's rule tables |
+| `views/`, `app.py`, `theme.py`, `viz.py` | Pages, shell, design tokens, formatting |
+| `config/` | Project config. Personal config (`accounts.yaml`, `budget.yaml`) lives under the data root |
+| `tools/` | Account stubs, demo data, screenshots, Sheet sync, budget export |
 
 ## Setup
 
 ```bash
 python3 -m venv venv
-./venv/bin/pip install -r requirements.txt        # pinned exact versions
-
-# bootstrap the human-owned config (idempotent; won't clobber edits)
-./venv/bin/python -m tools.gen_taxonomy           # 110 PFC atoms → tiers
-./venv/bin/python -m tools.gen_accounts           # account_id stubs
+./venv/bin/pip install --require-hashes -r requirements.lock.txt
+./venv/bin/python -m tools.gen_accounts   # account_id stubs from the collector's CSV; keeps your edits
 ```
 
 Then **edit `<data root>/spend_analyzer/config/accounts.yaml`** to map each
@@ -67,12 +59,15 @@ produced by the `../finance_pipeline` orchestrator (or by running `categorize.py
 directly). To analyze the uncorrected feed instead, point it at the collector's
 `transactions/data/transactions_raw.jsonl.xz`.
 
-### Budget tab: optional external categorization
+### Budget categories
 
-By default the **Budget** tab measures actuals with this app's built-in `tier1`
-taxonomy. If your established budget uses a *different* category set, point the tab at
-an externally pre-categorized **ledger** CSV whose `Category` column already matches
-your `budget.yaml` goal keys — add a `ledger.csv` to the personal `budget.yaml`:
+The **Budget** page uses its own categories, computed from Plaid's by
+`config/budget_model.yaml` and the `pinned` merchants in the personal `budget.yaml`
+([example](config/budget.example.yaml)). A household edit to a transaction, merchant or
+phrase overrides both.
+
+If another tool already categorizes your ledger, point the page at its CSV and a **Source**
+switch appears:
 
 ```yaml
 # <data root>/spend_analyzer/config/budget.yaml
@@ -80,13 +75,8 @@ ledger:
   csv: spend_analyzer/data/budget_ledger.csv   # relative paths resolve from the data root
 ```
 
-Its mere presence is the switch (remove the block to return to the `tier1` logic). The
-ledger is regenerated by the `../finance_pipeline` orchestrator's optional convert step
-(see its README) from the same categorized store — so the Budget tab and any
-sheet/export built from that ledger agree. The ledger carries only date, person
-(`Source`), category, and amount, so **only the date-range and person filters apply** to
-this view (account type / channel / necessity don't). A configured-but-missing CSV
-warns and falls back to the built-in categorization rather than erroring.
+The ledger carries only date, person, category and amount, so only the date and person
+filters apply to it. A missing CSV warns and falls back to the budget model.
 
 ## Run
 
@@ -94,21 +84,8 @@ warns and falls back to the built-in categorization rather than erroring.
 ./run.sh                        # or: ./venv/bin/streamlit run app.py
 ```
 
-This **only opens the UI over the archive as it stands** — it is offline and
-read-only, and does **not** fetch or refresh data. Use it when the store is
-already current and you just want to look at it.
-
-**To ingest new data first, then open the UI, run the orchestrator instead:**
-
-```bash
-../finance_pipeline/run.py               # fetch Plaid → categorize → persist → launch this UI
-../finance_pipeline/run.py --sheet       # same, plus the monthly Google-Sheet upload + pinned tabs
-                                         # (this is the `run_finances` ritual)
-```
-
-Ingestion lives in `finance_pipeline`, not here — this app never calls Plaid or
-imports collector code (see Architecture). Both live-run flags follow the repo's
-authorization rules (`../CLAUDE.md`, golden rule 1).
+This opens the archive as it stands. `../finance_pipeline/run.py` fetches and categorizes
+first, then opens it.
 
 Analyze: **Overview** (the period at a glance, this month's spending pace against a
 reference month, biggest category changes) · **Spending** (spend table, click-to-zoom
@@ -118,7 +95,7 @@ charges with cadence and next expected date) · **Cash flow** (income vs spendin
 month, quarter or year, and a flow diagram of where income went). Maintain: **Review** (sign off new transactions one budget category at a time, fixing outliers in place; fixes become merchant rules on request) · **Suggestions** (accept, keep or re-pick each pending category suggestion) · **Overrides**
 (manual overrides + the triage-note queue) · **Rules** (read-only browser over every rule table
 that can decide a category) · **Checks** (taxonomy coverage and the double-count tie-out).
-The active view is mirrored in the URL (`?view=`), so a bookmark or reload returns to it.
+Each page has its own URL.
 
 ### Category provenance — "why is this row this category?"
 
@@ -136,73 +113,45 @@ read-only: rule authoring stays a code edit in the owning project.
 
 Tick **Flag** on a row of any transaction table, or open a merchant detail
 (Merchants) → **Override category**: pick the correct category from the transformer's vendored taxonomy, scoped to
-*just this transaction* or *ALL transactions from this merchant*. This app **never edits
+*just this transaction*, *every transaction from this merchant* (merged ones included) or
+*every transaction whose description contains a phrase*. This app **never edits
 records** — the edit is appended as an **intent** to the transformer's append-only log
 (`<data root>/plaid_category_transformer/data/manual_edits.jsonl`), which its pipeline
-replays on every categorize run: edits apply on the next run, survive full re-audits, and
-merchant-scope edits cover future transactions too. All overrides are listed (with how
+replays on every categorize run. The app replays the same log itself, so an edit shows at
+once, survives full re-audits, and a merchant-scope edit covers future transactions too. All overrides are listed (with how
 many rows each currently covers, and revocation) in the **Overrides** tab. The
 report-only **Note for triage** path remains for merchant-name / tier-grouping
 fixes — it never changes records.
 
-Use the **Table granularity** control (necessity → tier1 → tier2 → atom → merchant)
-and the global filters (period, person, account type, channel, flow, necessity).
-
 ## Tests
 
 ```bash
-./venv/bin/python -m pytest -q                    # fast: unit + headless UI (~20 s)
-./venv/bin/python -m pytest tests/e2e -m e2e -q   # browser e2e (~2 min, opt-in)
-./venv/bin/python -m pytest -q --ignore=tests/ui  # unit tests only
+./venv/bin/python -m pytest -q                    # unit + headless UI
+./venv/bin/python -m pytest tests/e2e -m e2e -q   # real browser, opt-in
 ```
 
-Unit tests cover ingest dedupe/pending, taxonomy exclusions (incl. the
-mortgage-vs-CC double-count trap), strict-nesting resolution, unmapped-atom
-handling, and the **no-double-count tie-out invariant** on the real archive.
+The UI suites need an archive to open and skip without one. The demo data is enough:
 
-**UI suite** (`tests/ui/`): headless interaction tests via Streamlit's native
-`streamlit.testing.v1.AppTest` (no browser, no server, no new dependencies).
-Boots the real `app.py` over the real archive (read-only) and drives the
-sidebar filters, granularity control, hide/unhide, drill (`wheel_root`)
-navigation, the Recategorize-(PFC) intent form (save / no-op / revoke), and
-the corrections queue (add / reject / delete), asserting cross-view tie-outs
-and the exact intent payloads written. Safety by construction: an autouse
-fixture redirects both write paths (`manual_edits.edits_path`,
-`corrections.STORE`) into pytest tmp dirs, and a second fixture hashes the
-live archive + intent log before/after every test and fails on any change.
-(The plotly chart iframe and canvas grids are custom components AppTest cannot
-click — those interactions live in the browser e2e suite below; the
-click→drill-path *mapping* is unit-tested in `tests/test_drilldown.py`.)
+```bash
+./venv/bin/python -m tools.gen_demo_data --out /tmp/spend-demo
+SPEND_VISUALIZER_DATA=/tmp/spend-demo ./venv/bin/python -m pytest -q
+```
 
-**Browser e2e suite** (`tests/e2e/`, excluded from default runs via
-`pytest.ini`): Playwright + Chromium drive the actually-served app for the
-interactions AppTest cannot reach — real clicks on the plotly hierarchy chart
-(click → drill lands on the clicked path, zoom-out/breadcrumb navigation that
-must *stay* (the stale-click re-fire trap), treemap clicks, sankey render,
-period switching) and canvas grid selections (spend-table row ticks → bulk
-Hide/Flag with totals restored by Show-all, hidden categories dropped from the
-chart, the Flag data-editor checkbox, the merchant search). Isolation is
-environmental, since a subprocess can't be monkeypatched: the server gets
-`SPEND_ANALYZER_CONFIG_DIR` / `SPEND_ANALYZER_DATA_DIR` / `SPEND_VISUALIZER_DATA`
-pointed at throwaway dirs (real archive read-only; the intent log + corrections queue land in pytest
-tmp), and the same live-file hash guard wraps every test. One-time setup:
-`./venv/bin/playwright install chromium`. Without sudo for the few system libs
-Chromium needs, the suite auto-uses copies extracted under
-`~/.cache/ms-playwright/extra-libs/`; `sudo ./venv/bin/playwright install-deps
-chromium` is the cleaner permanent fix.
+- `tests/ui/` drives the real `app.py` through Streamlit's `AppTest`: filters, drill-down,
+  every edit form, and the exact intents written.
+- `tests/e2e/` uses Playwright for what `AppTest` cannot click: the charts and the table
+  grids. Setup: `./venv/bin/playwright install --with-deps chromium`.
+
+Both redirect every write to a temp dir, and a fixture hashes the archive and the intent
+log around each test and fails if either changed.
 
 ## Security posture
 
-- **Offline by default.** No network egress; Streamlit telemetry disabled in
-  `.streamlit/config.toml`.
-- **No secrets in this repo.** Broad `.gitignore` patterns; the archive and any
-  CSVs are git-ignored (never vendored in).
-- **Pinned + hash-locked dependencies** in an isolated venv:
-  `pip install --require-hashes -r requirements.lock.txt` (regenerate via
-  `pip-compile --generate-hashes --allow-unsafe requirements.txt -o requirements.lock.txt`).
-
-## Not in v1 (designed-for)
-
-Continuous top-K slider (`cube.topk_frontier` already implements the algorithm),
-geo/trips view, in-app taxonomy editor, Plaid recurring-transactions product,
-budget-parity view (`budget.yaml` + history importer). See `PLAN.md §14`.
+- The server binds to loopback, makes no network call, and has Streamlit telemetry off.
+  Fonts are served from `static/`. The one request the browser makes to a third party is for
+  merchant logos on the Merchants page, from the address Plaid supplies.
+- Bank text (payees, notes) is escaped before it reaches Markdown, and CSV exports are
+  escaped against formula injection.
+- Files the app writes are `0600`.
+- Dependencies are pinned and hash-locked. Regenerate with
+  `pip-compile --generate-hashes --allow-unsafe requirements.txt -o requirements.lock.txt`.

@@ -1,6 +1,5 @@
-# app.yaml — archive path(s) + presentation params (PLAN.md §9).
-# Offline by default: this app only reads local files; it never calls Plaid or
-# the network. The archive is read-only and the collector runs independently.
+# app.yaml — archive path(s) + presentation params.
+# This app only reads local files and never calls Plaid. The archive is read-only and the collector runs independently.
 
 # One or more transaction archives. RELATIVE paths resolve from the DATA ROOT
 # (the monorepo-root `data_root` file, default ~/finance_data — it mirrors the
@@ -20,6 +19,3 @@ transformer_root: ../plaid_category_transformer
 
 # Trailing running-average window (months) for the Budget/Spend table.
 trailing_avg_months: 3
-
-# Home metro for the future geo/trips view (unused in v1).
-home_metro: null
