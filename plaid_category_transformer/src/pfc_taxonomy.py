@@ -61,7 +61,6 @@ def _load():
 PRIMARY, DETAILED, GLOSS = _load()
 
 # Flat set of every valid detailed value (across all primaries) for quick membership.
-ALL_DETAILED = {d for ds in DETAILED.values() for d in ds}
 
 
 def is_valid(primary: str | None, detailed: str | None) -> bool:

@@ -14,7 +14,7 @@ explicit in-session go-ahead, no data in-repo).
   before the first intent of that scope is written.** Replay skips an unknown scope,
   and `apply_manual_edits` then sees the rows another machine set as manual rows with
   no covering intent and REVERTS them — the two machines undo each other every run.
-- The intent log carries three actions: `edit` (set a category; transaction, merchant
+- The intent log carries three category actions: `edit` (set a category; transaction, merchant
   or description scope — description is the only one that reaches rows Plaid gives
   no merchant, and it matches a normalized phrase as whole tokens), `dismiss` (reject one named suggestion for one row, category untouched —
   cleared again at every replay if a re-audit re-raises the same suggestion) and
@@ -26,13 +26,12 @@ explicit in-session go-ahead, no data in-repo).
   `budget_adjust` and `budget_review` entries (a budget category, note, manual row or
   review sign-off; never a PFC category). Replay and `resolve_intents` ignore `src.manual.ANALYZER_ACTIONS` silently;
   a transformer older than that skips them with a warning per entry, nothing worse.
-- **Flag-policy guards** (2026-06 LLM audit, `LLM_ASSESSMENT.md`), applied in
-  `_decide`, suppress only review FLAGS (auto-applies are exempt): (1) **sign guard**
-  `transformer._sign_violation` drops an LLM suggestion that puts a `config.INFLOW_PRIMARIES`
+- **Guards** in `_decide` (`LLM_ASSESSMENT.md`): (1) **sign guard**
+  `transformer._sign_violation` drops any suggestion, a rule's or the LLM's, that puts a `config.INFLOW_PRIMARIES`
   category (INCOME/TRANSFER_IN) on a POSITIVE (outgoing) amount — sign-impossible;
   it's ONE-DIRECTIONAL on purpose (a negative amount on a spend primary is a normal
   refund, so it's never suppressed). (2) **lateral suppression**: an intra-tier-1
-  change (same primary, only the detailed differs) isn't flagged unless
+  change (same primary, only the detailed differs) isn't flagged (auto-applies are exempt) unless
   `config.FLAG_INTRA_PRIMARY_LATERALS=True`. The LLM's self-reported confidence is
   anti-calibrated (HIGH was wrong 76% of the time) — don't gate auto-apply on it
   (`LLM_AUTHORITY="apply_when_high"` is discouraged).
@@ -47,8 +46,8 @@ explicit in-session go-ahead, no data in-repo).
   `txn_owner` (`_NON_SOURCE_FIELDS`). Adding any record field that isn't Plaid
   content REQUIRES adding it there, or every row re-audits (slow, re-flags
   adjudicated rows).
-- **Local LLM is OFF by default** (`config.LLM_ENABLED_BY_DEFAULT=False`, 2026-06
-  audit — the 7B was too noisy). A bare run is deterministic rules + sign guard
+- **Local LLM is OFF by default** (`config.LLM_ENABLED_BY_DEFAULT=False`; the 7B is
+  too noisy). A bare run is deterministic rules + sign guard
   only. Flags: `--llm` opts in, `--no-llm` is the explicit (and default) off,
   `--llm-defer` runs rules-only but keeps rows pending for a later `--llm` run;
   `transformer._resolve_llm_mode` maps the flags + config default to

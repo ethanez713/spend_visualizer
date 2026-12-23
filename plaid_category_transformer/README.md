@@ -11,20 +11,20 @@ local model silently clobber a good category: **high-precision deterministic rul
 in place; the LLM is a reviewer that flags disagreements for you to adjudicate.**
 
 **All categorization policy lives in [`src/config.py`](src/config.py)** — selection, the
-hardcoded rule tables (with a per-rule `auto`/`flag` trust level), and the LLM knobs — so
-what is auto-applied vs. flagged is readable at a glance.
+rule tables (with a per-rule `auto`/`flag` trust level), and the LLM knobs — so what is
+auto-applied vs. flagged is readable at a glance. Rules that name your own merchants go in
+the data root's `personal_rules.json` ([`src/personal_rules.py`](src/personal_rules.py)).
 
 > All data (input store, categorized outputs, the manual-edits intent log) lives
 > OUTSIDE this repo under the shared **data root** (`<monorepo>/data_root`, default
 > `~/finance_data` — ideally its own private git repo, giving the same git + Drive
-> dual audit history). Secrets stay in `.secrets/` (gitignored). The core path is
-> **offline**; Drive sync is local/opt-in.
+> dual audit history). Secrets stay in `.secrets/` (gitignored). A bare run also **pushes to
+> Google Drive**; `--no-drive` keeps it on this machine.
 
 > **The local LLM reviewer is OFF by default** (`config.LLM_ENABLED_BY_DEFAULT = False`).
-> The 2026-06 audit found `qwen2.5:7b` too noisy to be worth the review time (23% flag
-> precision; it couldn't reliably read the amount-sign convention — see
+> `qwen2.5:7b` measured too noisy to be worth the review time (23% flag precision — see
 > [`../LLM_ASSESSMENT.md`](../LLM_ASSESSMENT.md)). A bare run is **deterministic rules +
-> the sign guard** only. The strong periodic review is now the **[Claude audit
+> the sign guard** only. The strong periodic review is the **[Claude audit
 > ritual](#claude-audit-ritual)** (a `--claude-export` / `--claude-apply` loop). Re-enable
 > the local model with `--llm` (or flip the config flag) once a bigger/better one is
 > available — the sign guard is model-agnostic and will protect it too.
@@ -40,9 +40,10 @@ load ─▶ select (ALL rows by default) ─▶ Stage 1 mechanical rules ─▶ 
 1. **Select** (`schema.py`, `config.AUDIT_CONFIDENCE_LEVELS`) — by default **every** row,
    regardless of confidence (narrow via `--confidence` to run faster).
 2. **Stage 1 — mechanical rules** (`rules.py`, tables in `config.py`) — deterministic, uses
-   *all* signals (entity-id memory → name memory → POS/booking prefix → website → keyword).
+   *all* signals (entity-id memory → name memory → POS/booking prefix → website → keyword →
+   refund of an earlier purchase).
    Each rule has a **trust**: `auto` rules (entity-id memory, the specific `COT*FLT`/`COT*HTL`
-   prefixes) **overwrite in place**; `flag` rules (loose keyword/website/`TST*`, name-memory)
+   prefixes, a matched refund) **overwrite in place**; `flag` rules (loose keyword/website/`TST*`, name-memory)
    are only **suggestions**.
 3. **Stage 2 — local LLM** (`llm.py`, **OFF by default** — opt in with `--llm`) — Ollama
    `qwen2.5:7b` via `instructor` (JSON mode), `temperature=0, seed=0`, one row per call. It
@@ -84,11 +85,11 @@ re-audits, upstream row changes, even a rebuilt store. Capture surfaces:
 
 Semantics:
 
-- two scopes: **transaction** (one row) and **merchant** (every row of that merchant —
+- three scopes: **transaction** (one row), **merchant** (every row of that merchant —
   entity-id match, normalized-name fallback, conflicting entity ids veto a name match;
-  covers the merchant's *future* transactions too);
-- precedence is **specificity first** (a transaction intent beats a merchant intent on its
-  row), then **recency** (latest appended wins within a scope);
+  covers the merchant's *future* transactions too) and **description** (every row whose
+  description contains a phrase, for the rows Plaid gives no merchant);
+- precedence is **specificity first** (transaction beats merchant beats description), then **recency** (latest appended wins within a scope);
 - a covered row **skips Stages 1–2** (no wasted LLM call) and any pending review flag on
   it is cleared — the human outranks the reviewer;
 - **revoking** an intent (UI, or `revoke <id>` inside `--edit`) restores the row's prior
@@ -137,11 +138,12 @@ safety guards: an **empty input** (e.g. a failed upstream fetch) is treated as a
 never as "everything was deleted"; and the **prune gate** stops the run outright if a
 **posted** row is missing from the input — posted rows never vanish upstream (stale ones
 are only flagged), so that means a stale or truncated raw store, and pruning it would
-shrink the shared store. Settled pendings are the only legitimate shrinkage. Use `--full` to force a complete re-audit (e.g. after editing the
-rules in `config.py`); it still prunes removed rows. Note `--full` re-derives every row from
-the pristine input, so prior in-place corrections are recomputed — decisions you **accepted
-in review survive via merchant memory** (they re-apply as `auto` hits), **manual edit
-intents survive via the replay stage**, but unadjudicated flags are re-raised fresh.
+shrink the shared store. Settled pendings are the only legitimate shrinkage.
+
+Use `--full` to force a complete re-audit (e.g. after editing the rules); it still prunes
+removed rows. It re-derives every machine decision from the pristine input, and keeps yours:
+a category you chose in `--review` is carried over while the row is still the same purchase,
+manual edit intents are replayed, and Claude's pending flags and review stamps stay.
 
 ### The flagged-rows worklist
 
@@ -152,7 +154,7 @@ cumulative, not per-run, so it's a complete bulk to-do list you can work through
 
 ## Output schema
 
-The full raw Plaid record (every original field) **plus 12 columns**, present on every row
+The full raw Plaid record (every original field) **plus 14 columns**, present on every row
 (empty when unset) — provenance for *applied* changes, and review fields for *flags*:
 
 | column | meaning |
@@ -163,9 +165,11 @@ The full raw Plaid record (every original field) **plus 12 columns**, present on
 | `category_update_confidence` | corrector's confidence |
 | `category_review_flag` | `"1"` when a suggestion is pending human review |
 | `category_review_primary/detailed` | the suggested category (not yet applied) |
-| `category_review_reason/confidence/source` | why it was raised, the suggester's confidence, and `"llm"`/`"mechanical"` |
+| `category_review_reason/confidence/source` | why it was raised, the suggester's confidence, and `"llm"`/`"mechanical"`/`"claude"` |
+| `category_audited_at` | when the audit content last changed (decides two-machine conflicts) |
+| `claude_audited_at` | when the Claude ritual last reviewed the row |
 
-The derived CSV = the 55 base columns (mirroring `transactions`, incl. `txn_owner`) + these 12. The JSONL also
+The derived CSV = the 55 base columns (mirroring `transactions`, incl. `txn_owner`) + these 14. The JSONL also
 carries a `source_content_hash` bookkeeping field (used for incremental change detection; not
 in the CSV).
 
@@ -178,7 +182,7 @@ pip install --require-hashes -r requirements.lock.txt   # hash-locked full tree 
 pip install --no-deps -e ../persister                    # editable sibling (not hash-pinnable)
 ```
 
-Local LLM (optional but recommended):
+Local LLM (optional, for `--llm`):
 
 ```bash
 ollama serve            # start the server
@@ -193,16 +197,16 @@ ollama pull qwen2.5:7b  # one-time model download
 # LLM is OFF by default), write the categorized outputs under the data root, push to Drive.
 ./.venv/bin/python categorize.py
 
-# Fully offline (no Drive egress):
+# Without Drive:
 ./.venv/bin/python categorize.py --no-drive
 
-# Opt IN to the local LLM reviewer (needs Ollama; noisy — see LLM_ASSESSMENT.md):
+# Opt IN to the local LLM reviewer (needs Ollama):
 ./.venv/bin/python categorize.py --llm --no-drive
 
 # Rules now, LLM later (rows stay pending so a later --llm run audits them):
 ./.venv/bin/python categorize.py --llm-defer
 
-# Force a complete re-audit (e.g. after editing the rules in config.py):
+# Force a complete re-audit (e.g. after editing the rules):
 ./.venv/bin/python categorize.py --full --no-drive
 
 # Standalone run against the collector's xz raw store:
@@ -223,11 +227,11 @@ Key flags: `--input`, `--out-jsonl`, `--out-csv`, `--flags-csv`, `--full`,
 `--llm` / `--no-llm` / `--llm-defer` (mutually exclusive; LLM off by default), `--no-drive`,
 `--force-push` (skip the Drive head adoption: local store is authoritative),
 `--review`, `--edit`, `--edits PATH`, `--claude-export` / `--claude-apply`
-(+ `--claude-queue PATH` / `--claude-verdicts PATH`), `--log PATH`, `--debug`.
+(+ `--claude-queue PATH` / `--claude-scan PATH` / `--claude-verdicts PATH`), `--log PATH`, `--debug`.
 
 ## Claude audit ritual
 
-With the noisy local 7B off by default, the **periodic strong review** is done by Claude
+The **periodic strong review** is done by Claude
 out-of-band: export the rows it hasn't seen, let it judge them, apply its verdicts as
 ordinary review flags. Claude is a **reviewer, not an author** — it only raises
 `category_review_*` flags (`source="claude"`) that you adjudicate with `--review`; it never
@@ -274,7 +278,8 @@ committed file and re-run the tests.
 
 ## Security
 
-Follows the global baseline: secrets quarantined in `.secrets/` (0600 files, 0700 dir, atomic
-writes); least-privilege Drive `drive.file` scope; offline-by-default with a loud notice
-before any Drive egress; pinned dependencies in a dedicated venv; CSV formula-injection
-guard on every derived cell. The local LLM is pinned to `localhost`.
+Secrets are quarantined in `.secrets/` (0600 files, 0700 dir, atomic writes); the Drive scope
+is the least-privilege `drive.file`, with a loud notice before any Drive egress; dependencies
+are hash-locked in a dedicated venv; every derived CSV cell passes the formula-injection guard.
+The LLM host defaults to `localhost`, and any other prints a warning that transactions will
+leave the machine.

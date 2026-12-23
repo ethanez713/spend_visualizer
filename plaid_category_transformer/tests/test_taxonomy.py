@@ -33,8 +33,3 @@ def given_taxonomy_block_when_rendered_then_contains_primaries_and_glosses():
     assert "FOOD_AND_DRINK_COFFEE" in block
     # gloss text is included
     assert "coffee" in block.lower()
-
-
-def given_all_detailed_when_counted_then_matches_flat_set():
-    total = sum(len(v) for v in pfc_taxonomy.DETAILED.values())
-    assert total == len(pfc_taxonomy.ALL_DETAILED)

@@ -1,5 +1,4 @@
-"""plaid_category_transformer — re-categorize low-confidence Plaid transactions.
+"""plaid_category_transformer — audit and re-categorize Plaid transactions.
 
-Real code lives here in ``src/``; the root ``categorize.py`` shim is the entry point.
-See ``transformer.py`` for the pipeline and ``PLAN.md`` for the full spec.
+The root ``categorize.py`` shim is the entry point; ``transformer.py`` holds the pipeline.
 """

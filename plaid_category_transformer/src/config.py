@@ -36,10 +36,9 @@ AUDIT_CONFIDENCE_LEVELS = {"LOW", "MEDIUM", "HIGH", "VERY_HIGH", "UNKNOWN"}
 #   "flag"            — (default) the LLM NEVER overwrites; every disagreement is a flag.
 #   "apply_when_high" — the LLM auto-applies ONLY when it is HIGH-confidence AND Plaid's own
 #                       label was untrusted (LOW/MEDIUM/UNKNOWN); everything else is flagged.
-#                       DISCOURAGED: qwen2.5:7b's self-reported confidence is anti-calibrated
-#                       — in the 2026-06 audit its HIGH-confidence suggestions were WRONG 76%
-#                       of the time (no better than MEDIUM/LOW). Its confidence token carries
-#                       no usable signal, so do not gate auto-apply on it; prefer "flag".
+#                       DISCOURAGED: qwen2.5:7b's self-reported confidence carries no signal
+#                       (HIGH measured wrong 76% of the time, see LLM_ASSESSMENT.md), so do not
+#                       gate auto-apply on it; prefer "flag".
 #   "final"           — the LLM overwrites whenever it disagrees on an untrusted row (legacy;
 #                       trusted rows are still only flagged). Not recommended.
 LLM_AUTHORITY = "flag"
@@ -146,14 +145,9 @@ WEBSITE_RULES = PERSONAL_RULES["website"] + WEBSITE_RULES
 KEYWORD_RULES = PERSONAL_RULES["keyword"] + KEYWORD_RULES
 
 
-# Whether the local-LLM review stage runs by DEFAULT (no CLI flag given). Turned OFF after
-# the 2026-06 audit: qwen2.5:7b was too noisy to be worth the review time — 23% flag
-# precision, and it couldn't reliably read the amount-sign convention even with an explicit
-# prompt rule (see LLM_ASSESSMENT.md). The deterministic rules + sign guard still run on
-# EVERY run; the strong periodic review is now the out-of-band Claude ritual
-# (src/claude_audit.py — categorize.py --claude-export / --claude-apply). Flip to True (or
-# pass --llm) to re-enable the local reviewer once a bigger/better local model is available;
-# the sign guard is model-agnostic and will protect it too.
+# Whether the local-LLM review stage runs without a CLI flag. Off because qwen2.5:7b's flags
+# cost more review time than they save (LLM_ASSESSMENT.md); the periodic strong review is the
+# Claude ritual (claude_audit.py).
 LLM_ENABLED_BY_DEFAULT = False
 
 # Local model via Ollama's OpenAI-compatible endpoint. The single source of truth for both
