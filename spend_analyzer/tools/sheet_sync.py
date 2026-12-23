@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """Sync household edits in uploaded Google Sheets with budget-edit intents.
 
-Reads ``sheet_edits/edits.jsonl``, ``sheet_exports/manifest.jsonl`` and
-``sheet_sync/base.jsonl`` under the data root. A Sheet change the app has not
+Reads ``sheet_edits/`` (the mined ``edits.jsonl`` and the CSV snapshots beside it),
+``sheet_exports/manifest.jsonl`` and ``sheet_sync/base.jsonl`` under the data root. A Sheet change the app has not
 made becomes a budget intent (pull). An app change the Sheet has not made
 becomes a line in ``sheet_sync/outbox.jsonl`` (push) for another tool to apply.
 No network and no model calls.
 
 ``edits.jsonl`` is the sheet's whole diff against the upload, re-derived every
-run. A field the mine does not mention still shows its uploaded value. Base
+run. Silence in it is not proof that a cell shows its uploaded value: the miner
+can fail to name a row's transaction, and Drive can prune the upload it diffs
+against. So a row with a skipped edit is left alone on both sides, and a cell
+counts as put back to the upload only when the sheet's snapshot shows it. Base
 advances on a pull and when both sides already agree; a push leaves base
 alone. The next mine then either shows the write (both sides agree, base
 advances) or still shows the upload (the write missed, so it is pushed again).
 A cell the household puts back to the upload disagrees with base and is pulled.
+
+Rows typed into a sheet by hand become adjustments. The intent log itself says
+which ones were imported, so a row corrected or deleted later replaces or revokes
+its adjustment, and one the household revoked in the app stays revoked.
 
 The first run, when ``sheet_sync/base.jsonl`` does not exist yet, only prints
 the listing. Pass ``--accept-backfill`` to apply it and create that file.
@@ -24,11 +31,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import sys
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -44,7 +52,9 @@ from ingest.load import load_sources  # noqa: E402
 EXCLUDED = "EXCLUDED"
 WARNING = "⚠"
 PENDING_NOTE = "PENDING"
-_ADJUSTMENT = "adjustment"
+REVOKE = "revoke"
+_TRANSACTION_ID = "ID"
+_UNSUPPORTED_FIELDS = ("Date", "Debit Less Credit", "Source")
 
 KINDS = (
     "pulled",
@@ -52,6 +62,7 @@ KINDS = (
     "agreed",
     "conflicts",
     "adjustments",
+    "adjustments_revoked",
     "skipped_warning",
     "skipped_unmatched",
     "skipped_ambiguous",
@@ -61,6 +72,10 @@ KINDS = (
     "skipped_no_amount",
     "skipped_incomplete",
     "skipped_missing_record",
+    "skipped_unconfirmed",
+    "skipped_copied_row",
+    "skipped_unsupported_field",
+    "skipped_cleared_note",
 )
 
 _DATE_FORMATS = ("%m/%d/%Y", "%Y-%m-%d", "%m/%d/%y")
@@ -78,6 +93,8 @@ class SyncPlan:
     # Base as this run received it. The listing's "before" is this, or the
     # upload when a field was never stored. ``base`` is the base to save.
     prior: list[dict] = field(default_factory=list)
+    # The adjustments this plan revokes, by id, for the listing.
+    revoked: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -291,18 +308,6 @@ def _decide(base: str, sheet: str, opinion: str | None) -> tuple[str, str | None
     return "conflict", None
 
 
-def _added_id(row: dict) -> str:
-    ident = _clean(row.get("ID"))
-    if not ident:
-        ident = "|".join(_clean(row.get(key)) for key in
-                         ("Date", "Debit Less Credit", "Description", "Source"))
-    return "added:" + ident
-
-
-def _adjustment_imported(base: dict[tuple[str, str, str], str], row_id: str) -> bool:
-    return any(field == _ADJUSTMENT and rid == row_id for (_, rid, field) in base)
-
-
 def _record_for(raw: dict[str, dict], cell: _Cell) -> dict | None:
     for key in (cell.txn, cell.row_id):
         if key in raw:
@@ -364,47 +369,110 @@ def _base_rows(base: dict[tuple[str, str, str], str]) -> list[dict]:
             for (file_id, row_id, name), value in sorted(base.items())]
 
 
-def _take_adjustment(edit: dict, *, base: dict, known: set[str],
-                     intents: list[dict], conflicts: list[dict], counts: dict[str, int]) -> None:
-    row = edit.get("after") or {}
-    sheet = edit.get("sheet") or {}
-    file_id = sheet.get("file_id") or ""
-    title = sheet.get("title") or ""
-    if _is_warning(row):
-        counts["skipped_warning"] += 1
-        return
-    if not file_id:
-        counts["skipped_unmatched"] += 1
-        return
+def _adjustment_key(chosen: dict) -> tuple:
+    return (chosen.get("date"), chosen.get("amount"), chosen.get("description"),
+            chosen.get("budget_category"), chosen.get("person") or "")
+
+
+def _hand_typed(row: dict) -> dict | None:
+    """A sheet row as an adjustment's ``set`` block, or None when a part is missing."""
     amount = parse_money(row.get("Debit Less Credit"))
-    if amount is None or amount == 0:
-        counts["skipped_no_amount"] += 1
-        return
     day = parse_date(row.get("Date"))
     description = _clean(row.get("Description"))
     category = _clean(row.get("Category"))
-    if not day or not description or not category:
-        counts["skipped_incomplete"] += 1
-        return
-    row_id = _added_id(row)
-    if category not in known:
-        counts["skipped_unknown_category"] += 1
-        conflicts.append({"kind": "unknown_category", "file_id": file_id, "title": title,
-                          "row_id": row_id, "field": "category", "value": category})
-        return
-    if _adjustment_imported(base, row_id):
-        return
-    try:
-        intent = budget_edits.build_adjustment(
-            day=day, description=description, category=category, amount=amount,
-            person=_clean(row.get("Source")), source="sheet")
-    except ValueError:
-        counts["skipped_incomplete"] += 1
-        return
-    intent["sheet"] = {"file_id": file_id, "title": title}
-    intents.append(intent)
-    base[(file_id, row_id, _ADJUSTMENT)] = "1"
-    counts["adjustments"] += 1
+    if not (amount and day and description and category):
+        return None
+    return {"date": day, "amount": amount, "description": description,
+            "budget_category": category, "person": _clean(row.get("Source"))}
+
+
+def _wanted_adjustments(edits: list[dict], index: _Index, raw: dict[str, dict], known: set[str],
+                        conflicts: list[dict], counts: dict[str, int],
+                        ) -> tuple[dict[str, list[tuple[str, dict]]], set[str]]:
+    """``{file_id: [(title, set block)]}`` for the usable hand-typed rows, and the sheets
+    holding one that could not be read, whose adjustments must not be revoked meanwhile."""
+    wanted: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+    unreadable = set()
+    for edit in edits:
+        row = edit.get("after") or {}
+        sheet = edit.get("sheet") or {}
+        file_id, title = sheet.get("file_id") or "", sheet.get("title") or ""
+        if _is_warning(row):
+            counts["skipped_warning"] += 1
+            continue
+        if not file_id:
+            counts["skipped_unmatched"] += 1
+            continue
+        copied_id = _clean(row.get(_TRANSACTION_ID))
+        if copied_id and ((file_id, copied_id) in index.rows or copied_id in raw):
+            # Splitting a charge by copying its row: the bank transaction still counts in
+            # full, so importing the copy would count part of it twice.
+            counts["skipped_copied_row"] += 1
+            continue
+        chosen = _hand_typed(row)
+        if chosen is None:
+            unreadable.add(file_id)
+            counts["skipped_incomplete" if parse_money(row.get("Debit Less Credit"))
+                   else "skipped_no_amount"] += 1
+            continue
+        if chosen["budget_category"] not in known:
+            unreadable.add(file_id)
+            counts["skipped_unknown_category"] += 1
+            conflicts.append({"kind": "unknown_category", "file_id": file_id, "title": title,
+                              "row_id": "added:" + chosen["description"], "field": "category",
+                              "value": chosen["budget_category"]})
+            continue
+        wanted[file_id].append((title, chosen))
+    return wanted, unreadable
+
+
+def _reconcile_adjustments(wanted: dict[str, list[tuple[str, dict]]], unreadable: set[str],
+                           imported: list[dict], heads: dict[str, list[dict]], index: _Index,
+                           intents: list[dict], counts: dict[str, int]) -> dict[str, dict]:
+    """Append what the sheets hold and the log does not, revoke the reverse. Rows are
+    counted, not just compared: two identical rows are two adjustments. Returns the revoked
+    adjustments by id."""
+    leftover: dict[tuple, list[dict]] = defaultdict(list)
+    for entry in imported:
+        key = (entry["intent"]["sheet"]["file_id"], *_adjustment_key(entry["intent"]["set"]))
+        leftover[key].append(entry)
+    for entries in leftover.values():
+        entries.sort(key=lambda entry: entry["live"])
+
+    matched: Counter = Counter()
+    for file_id, rows in wanted.items():
+        for title, chosen in rows:
+            key = (file_id, *_adjustment_key(chosen))
+            matched[key] += 1
+            if leftover[key]:
+                leftover[key].pop()
+                continue
+            intent = budget_edits.build_adjustment(
+                day=chosen["date"], description=chosen["description"],
+                category=chosen["budget_category"], amount=chosen["amount"],
+                person=chosen["person"], source="sheet")
+            intent["sheet"] = {"file_id": file_id, "title": title}
+            intents.append(intent)
+            counts["adjustments"] += 1
+
+    shown: Counter = Counter()
+    for file_id, rows in heads.items():
+        for row in rows:
+            chosen = _hand_typed(row)
+            if chosen and (file_id, _clean(row.get(_TRANSACTION_ID))) not in index.rows:
+                shown[(file_id, *_adjustment_key(chosen))] += 1
+
+    revoked = {}
+    for key, entries in leftover.items():
+        file_id = key[0]
+        if file_id in unreadable or file_id not in heads:
+            continue
+        gone = [entry["intent"] for entry in entries if entry["live"]]
+        for adjustment in gone[max(0, shown[key] - matched[key]):]:
+            intents.append(budget_edits.build_sheet_revoke(adjustment))
+            revoked[adjustment["id"]] = adjustment
+            counts["adjustments_revoked"] += 1
+    return revoked
 
 
 def _deletion_blocked(index: _Index, file_id: str, txn: str, raw: dict[str, dict],
@@ -418,17 +486,29 @@ def _deletion_blocked(index: _Index, file_id: str, txn: str, raw: dict[str, dict
     return record is None or bool(record.get("pending"))
 
 
+def _rows_possibly_edited(edit: dict, index: _Index) -> set[tuple[str, str]]:
+    """Every sheet row a skipped edit could be about."""
+    file_id = edit["sheet"]["file_id"]
+    upstream = edit.get("upstream") or {}
+    named = {txn for txn in (upstream.get("transaction_id"),
+                             *(upstream.get("candidate_transaction_ids") or [])) if txn}
+    if named:
+        return {(file_id, index.row_id_in(file_id, txn)) for txn in named}
+    before = edit.get("before") or {}
+    fingerprint = (parse_date(before.get("Date")), parse_money(before.get("Debit Less Credit")))
+    return {key for key, row in index.rows.items() if key[0] == file_id and fingerprint ==
+            (parse_date(row.ledger.get("Date")), parse_money(row.ledger.get("Debit Less Credit")))}
+
+
 def _usable_edits(edits: list[dict], index: _Index, raw: dict[str, dict],
-                  shown: dict[tuple[str, str], str], counts: dict[str, int],
-                  base: dict, known: set[str], intents: list[dict],
-                  conflicts: list[dict]) -> list[dict]:
+                  shown: dict[tuple[str, str], str],
+                  counts: dict[str, int]) -> tuple[list[dict], set[tuple[str, str]]]:
+    """The edits the merge can act on, and the rows whose edit was skipped: what those show
+    is unknown, so neither side of them may be written."""
     usable = []
+    frozen: set[tuple[str, str]] = set()
     for edit in edits:
         types = set(edit.get("edit_types") or [])
-        if "row_added" in types:
-            _take_adjustment(edit, base=base, known=known, intents=intents,
-                             conflicts=conflicts, counts=counts)
-            continue
         sheet = edit.get("sheet") or {}
         file_id = sheet.get("file_id")
         if not file_id:
@@ -440,15 +520,14 @@ def _usable_edits(edits: list[dict], index: _Index, raw: dict[str, dict],
             counts["skipped_warning"] += 1
             continue
         upstream = edit.get("upstream") or {}
-        if not upstream.get("matched"):
-            counts["skipped_unmatched"] += 1
-            continue
+        txn = upstream.get("transaction_id")
         if upstream.get("ambiguous"):
             counts["skipped_ambiguous"] += 1
+            frozen |= _rows_possibly_edited(edit, index)
             continue
-        txn = upstream.get("transaction_id")
-        if not txn:
+        if not upstream.get("matched") or not txn:
             counts["skipped_unmatched"] += 1
+            frozen |= _rows_possibly_edited(edit, index)
             continue
         row_id = index.row_id_in(file_id, txn)
         manifest_row = index.rows.get((file_id, row_id))
@@ -457,9 +536,34 @@ def _usable_edits(edits: list[dict], index: _Index, raw: dict[str, dict],
             continue
         if "row_deleted" in types and _deletion_blocked(index, file_id, txn, raw, shown):
             counts["skipped_pending_delete"] += 1
+            frozen.add((file_id, row_id))
             continue
+        before, after = edit.get("before") or {}, edit.get("after") or {}
+        if after and any(_clean(before.get(name)) != _clean(after.get(name))
+                         for name in _UNSUPPORTED_FIELDS):
+            counts["skipped_unsupported_field"] += 1
         usable.append(edit)
-    return usable
+    return usable, frozen
+
+
+def _head_categories(heads: dict[str, list[dict]]) -> dict[str, dict[str, str]]:
+    """``{file_id: {row_id: category}}`` for the sheets whose snapshot names its rows."""
+    found: dict[str, dict[str, str]] = {}
+    for file_id, rows in heads.items():
+        if any(_TRANSACTION_ID in row for row in rows):
+            by_id = found.setdefault(file_id, {})
+            for row in rows:
+                by_id.setdefault(_clean(row.get(_TRANSACTION_ID)), _clean(row.get("Category")))
+    return found
+
+
+def _sheet_category(cell: _Cell, base_val: str, heads: dict[str, dict[str, str]]) -> str | None:
+    """The category the sheet shows, or None when nothing on hand can confirm it."""
+    if "category" in cell.changed:
+        return cell.changed["category"]
+    if cell.file_id in heads:
+        return heads[cell.file_id].get(cell.row_id)
+    return cell.uploaded if base_val == cell.uploaded else None
 
 
 def _seed_cells(index: _Index, shown: dict[tuple[str, str], str]) -> dict[tuple[str, str], _Cell]:
@@ -531,11 +635,13 @@ def _restore(base: dict, original: dict, key: tuple[str, str, str]) -> None:
 
 
 def _merge(cells: dict[tuple[str, str], _Cell], *, index: _Index, raw: dict[str, dict],
-           overrides: dict[str, dict], known: set[str], base: dict, original: dict,
+           frozen: set[tuple[str, str]], heads: dict[str, dict[str, str]], overrides: dict[str, dict], known: set[str], base: dict, original: dict,
            blocked: set[tuple[str, str, str]], intents: list[dict], outbox: list[dict],
            conflicts: list[dict], counts: dict[str, int]) -> None:
     pulled: set[tuple[str, str, str]] = set()
     for key in sorted(cells):
+        if key in frozen:
+            continue
         cell = cells[key]
         opinion = _app_values(overrides.get(cell.txn))
         for name in ("category", "note"):
@@ -544,10 +650,12 @@ def _merge(cells: dict[tuple[str, str], _Cell], *, index: _Index, raw: dict[str,
                 continue
             uploaded = cell.uploaded if name == "category" else ""
             base_val = original.get(field_key, uploaded)
-            # No mined edit means the cell still shows the upload. The mine is the
-            # sheet's whole diff against that upload, not a delta from base.
-            sheet_val = cell.changed[name] if name in cell.changed else uploaded
-            if (name == "category" and name in cell.changed and sheet_val != EXCLUDED
+            sheet_val = (_sheet_category(cell, base_val, heads) if name == "category"
+                         else cell.changed.get(name, uploaded))
+            if sheet_val is None:
+                counts["skipped_unconfirmed"] += 1
+                continue
+            if (name == "category" and sheet_val not in (uploaded, EXCLUDED)
                     and sheet_val not in known):
                 counts["skipped_unknown_category"] += 1
                 conflicts.append({"kind": "unknown_category", "file_id": cell.file_id,
@@ -557,6 +665,8 @@ def _merge(cells: dict[tuple[str, str], _Cell], *, index: _Index, raw: dict[str,
             action, agreed = _decide(base_val, sheet_val, opinion[name])
             if action == "same":
                 continue
+            if action == "push" and sheet_val == EXCLUDED:
+                action = "conflict"  # the row is gone from the sheet, so there is no cell to write
             if action == "conflict":
                 conflicts.append({"kind": "value_conflict", "file_id": cell.file_id,
                                   "title": cell.title, "row_id": cell.row_id, "field": name,
@@ -570,6 +680,7 @@ def _merge(cells: dict[tuple[str, str], _Cell], *, index: _Index, raw: dict[str,
                 # build_edit cannot record an empty note, and there is no "clear note"
                 # intent. Leave the previous note where it is.
                 if name == "note" and not agreed:
+                    counts["skipped_cleared_note"] += 1
                     continue
                 assert agreed is not None
                 marker = (cell.txn, name, agreed)
@@ -603,13 +714,16 @@ def _merge(cells: dict[tuple[str, str], _Cell], *, index: _Index, raw: dict[str,
 
 
 def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
-         raw_records, overrides: dict[str, dict], known_categories) -> SyncPlan:
+         raw_records, overrides: dict[str, dict], known_categories, *,
+         heads: dict[str, list[dict]] | None = None, imported: list[dict] = ()) -> SyncPlan:
     """Three-way merge. Pure: every input is a value, nothing is read or written.
 
     ``raw_records`` is ``{transaction_id: raw record}`` (or a list of those records).
     ``overrides`` is the ``budget_edits.overrides_for`` map. ``known_categories`` is
     the budget vocabulary; a Sheet category outside it is reported, not imported.
+    ``heads`` is ``read_heads`` and ``imported`` is ``budget_edits.sheet_adjustments``.
     """
+    heads = heads or {}
     if isinstance(raw_records, dict):
         raw = raw_records
     else:
@@ -627,11 +741,17 @@ def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
 
     index = _index_manifest(manifest)
     shown = index.shown()
-    usable = _usable_edits(edits, index, raw, shown, counts, base, known, intents, conflicts)
+    added, changed = [], []
+    for edit in edits:
+        (added if "row_added" in (edit.get("edit_types") or []) else changed).append(edit)
+    wanted, unreadable = _wanted_adjustments(added, index, raw, known, conflicts, counts)
+    revoked = _reconcile_adjustments(wanted, unreadable, list(imported), heads, index,
+                                     intents, counts)
+    usable, frozen = _usable_edits(changed, index, raw, shown, counts)
     cells = _seed_cells(index, shown)
     _overlay_edits(cells, usable, index, shown)
     blocked = _cross_sheet(cells, conflicts, counts)
-    _merge(cells, index=index, raw=raw, overrides=overrides, known=known, base=base,
+    _merge(cells, index=index, raw=raw, frozen=frozen, heads=_head_categories(heads), overrides=overrides, known=known, base=base,
            original=original, blocked=blocked, intents=intents, outbox=outbox,
            conflicts=conflicts, counts=counts)
 
@@ -643,7 +763,7 @@ def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
     return SyncPlan(intents=intents, outbox=outbox, conflicts=conflicts,
                     base=_base_rows(base), counts=counts,
                     rows=[_display_row(cells[key]) for key in sorted(cells)],
-                    prior=_base_rows(original))
+                    prior=_base_rows(original), revoked=revoked)
 
 
 def format_counts(counts: dict[str, int], *, dry_run: bool = False) -> str:
@@ -734,11 +854,13 @@ def format_plan(plan: SyncPlan, *, dry_run: bool = False) -> str:
         sheet = intent.get("sheet") or {}
         file_id = sheet.get("file_id") or ""
         title = sheet.get("title") or ""
-        if intent.get("action") == budget_edits.ADJUST:
-            chosen = intent.get("set") or {}
+        if intent.get("action") in (budget_edits.ADJUST, REVOKE):
+            removed = plan.revoked.get(intent.get("revokes") or "")
+            chosen = (removed or intent).get("set") or {}
+            category = chosen.get("budget_category") or ""
             place(file_id, title, chosen.get("date") or "", _money(float(chosen.get("amount") or 0)),
                   chosen.get("description") or "", "category",
-                  _arrow("", chosen.get("budget_category") or ""))
+                  _arrow(category, "removed") if removed else _arrow("", category))
             continue
         txn = (intent.get("match") or {}).get("transaction_id") or ""
         facts = by_txn.get((file_id, txn))
@@ -823,7 +945,7 @@ def read_jsonl(path: Path) -> list[dict]:
     if not path.is_file():
         return []
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):
         line = line.strip()
         if not line:
             continue
@@ -834,6 +956,25 @@ def read_jsonl(path: Path) -> list[dict]:
         if isinstance(item, dict):
             rows.append(item)
     return rows
+
+
+def read_heads(directory: Path) -> dict[str, list[dict]]:
+    """``{file_id: rows}`` from the miner's snapshots: what each sheet showed when it was
+    mined. Columns come from the uploaded snapshot, because a household may delete the
+    header row from the sheet itself."""
+    heads = {}
+    for path in sorted(directory.glob("*.head.csv")):
+        file_id = path.name.removesuffix(".head.csv")
+        uploaded = path.with_name(f"{file_id}.baseline.csv")
+        if not uploaded.is_file():
+            continue
+        with open(uploaded, newline="", encoding="utf-8") as handle:
+            columns = [name.strip() for name in next(csv.reader(handle), [])]
+        with open(path, newline="", encoding="utf-8") as handle:
+            rows = [[cell.strip() for cell in row] for row in csv.reader(handle)]
+        heads[file_id] = [dict(zip(columns, row)) for row in rows
+                          if any(row) and row[:4] != columns[:4]]
+    return heads
 
 
 def _dumps(rows: list[dict]) -> str:
@@ -928,7 +1069,10 @@ def execute(root: Path, *, dry_run: bool = False, accept_backfill: bool = False)
     overrides = {}
     if manual_edits.status() is None:
         overrides = budget_edits.overrides_for(list(raw.values()), str(log))
-    result = plan(edits, manifest, base_rows, raw, overrides, categories_for(root, manifest, overrides))
+    imported = budget_edits.sheet_adjustments(str(log)) if manual_edits.status() is None else []
+    result = plan(edits, manifest, base_rows, raw, overrides,
+                  categories_for(root, manifest, overrides),
+                  heads=read_heads(root / "sheet_edits" / "snapshots"), imported=imported)
     if dry_run or (first_run and not accept_backfill):
         print(format_plan(result, dry_run=True), end="")
         if first_run and not accept_backfill:

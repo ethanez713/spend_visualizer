@@ -143,6 +143,29 @@ def adjustments(path: str | None = None) -> list[dict]:
     return out
 
 
+def sheet_adjustments(path: str | None = None) -> list[dict]:
+    """``[{"intent", "live"}]`` for every adjustment imported from a Sheet row. One the
+    household revoked in the app is listed with ``live`` False, so that the row still in
+    the Sheet is not imported again; one the sync itself revoked is gone from the Sheet
+    and left out."""
+    manual, _ = manual_edits._import()
+    entries = manual.load_intents(path or manual_edits.edits_path())
+    revoked_by = {e.get("revokes"): e.get("source") for e in entries
+                  if e.get("action") == "revoke"}
+    return [{"intent": entry, "live": entry["id"] not in revoked_by} for entry in entries
+            if entry.get("action") == ADJUST and entry.get("id") and entry.get("set")
+            and (entry.get("sheet") or {}).get("file_id")
+            and revoked_by.get(entry["id"]) != "sheet"]
+
+
+def build_sheet_revoke(adjustment: dict) -> dict:
+    """Retire an imported adjustment whose row was changed or deleted in its Sheet."""
+    manual, _ = manual_edits._import()
+    revoke = manual.build_revoke(adjustment["id"], source="sheet",
+                                 note="the Sheet row was changed or deleted")
+    return {**revoke, "sheet": adjustment["sheet"]}
+
+
 def adjustment_rows(path: str | None = None) -> pd.DataFrame:
     """Adjustments as ledger rows (person, date, month, category, spend)."""
     rows = [{"person": a["set"].get("person", ""), "date": a["set"]["date"],

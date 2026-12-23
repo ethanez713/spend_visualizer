@@ -47,13 +47,28 @@ def _raw(txn="t1", pending=False, **extra):
                   "merchant_name": "Market", **extra}}
 
 
-def _plan(edits=(), manifest=None, base=(), raw=None, overrides=None, known=None):
+def _head(category="Groceries", txn="t1", file_id="f1", **ledger):
+    """One Sheet's snapshot: what it showed when it was mined."""
+    return {file_id: [{**_ledger(Category=category, **ledger), "ID": txn}]}
+
+
+def _imported(*intents, live=True):
+    return [{"intent": intent, "live": live} for intent in intents]
+
+
+def _added(txn_id="", title="July", **ledger):
+    row = _ledger(**{"Description": "Farmers market", "Debit Less Credit": "$50.00", **ledger})
+    return _edit(None, {**row, "ID": txn_id} if txn_id else row, ["row_added"], title=title)
+
+
+def _plan(edits=(), manifest=None, base=(), raw=None, overrides=None, known=None,
+          heads=None, imported=()):
     if manifest is None:
         manifest = [_manifest()]
     if raw is None:
         raw = _raw()
     return tool.plan(list(edits), list(manifest), list(base), raw, overrides or {},
-                     KNOWN if known is None else known)
+                     KNOWN if known is None else known, heads=heads, imported=imported)
 
 
 def _base(plan):
@@ -333,7 +348,7 @@ def test_row_added_becomes_an_adjustment_and_a_rerun_does_not_repeat_it():
                   ["row_added"])
 
     first = _plan([added])
-    second = _plan([added], base=first.base)
+    second = _plan([added], base=first.base, imported=_imported(*first.intents))
 
     intent = first.intents[0]
     assert intent["action"] == "budget_adjust" and intent["source"] == "sheet"
@@ -466,13 +481,134 @@ def test_a_pulled_value_reverted_to_the_upload_is_pulled_back():
     first = _plan([_category_edit()])
     overrides = {"t1": {"category": "Dining Out", "edit": first.intents[0]["id"], "note": ""}}
 
-    reverted = _plan([], base=first.base, overrides=overrides)
+    reverted = _plan([], base=first.base, overrides=overrides, heads=_head("Groceries"))
 
     assert reverted.outbox == [] and reverted.conflicts == []
     assert reverted.intents[0]["set"] == {"budget_category": "Groceries"}
     assert reverted.intents[0]["match"] == {"transaction_id": "t1"}
     assert _base(reverted) == {("f1", "t1", "category"): "Groceries"}
     assert reverted.counts["pulled"] == 1
+
+
+DINING_BASE = [{"file_id": "f1", "row_id": "t1", "field": "category", "value": "Dining Out"}]
+DINING = {"t1": {"category": "Dining Out", "edit": "e1", "note": ""}}
+TRAVEL = {"t1": {"category": "Travel", "edit": "e2", "note": ""}}
+
+
+def _unnamed(edit):
+    """The miner's record when it cannot name the row: no id, only the uploaded row."""
+    return {**edit, "upstream": {"matched": False, "reason": "no store row"}}
+
+
+def _not_in_store(edit):
+    return {**edit, "upstream": {"matched": False, "transaction_id": "t1", "joined_by": "id"}}
+
+
+@pytest.mark.parametrize("skipped", [
+    _category_edit(ambiguous=True),
+    _not_in_store(_category_edit()),
+    _unnamed(_category_edit()),
+], ids=["ambiguous", "not in the store", "unnamed"])
+@pytest.mark.parametrize("overrides", [DINING, TRAVEL], ids=["app agrees", "app moved on"])
+def test_a_row_whose_edit_was_skipped_is_left_alone_on_both_sides(skipped, overrides):
+    result = _plan([skipped], base=DINING_BASE, overrides=overrides)
+
+    assert result.intents == [] and result.outbox == []
+    assert result.base == DINING_BASE
+
+
+def test_an_agreed_value_survives_a_mine_that_reports_no_diff():
+    without_snapshot = _plan([], base=DINING_BASE, overrides=DINING)
+    pruned_upload = _plan([], base=DINING_BASE, overrides=DINING, heads=_head("Dining Out"))
+
+    assert without_snapshot.intents == [] and without_snapshot.base == DINING_BASE
+    assert without_snapshot.counts["skipped_unconfirmed"] == 1
+    assert pruned_upload.intents == [] and pruned_upload.base == DINING_BASE
+    assert all(count == 0 for count in pruned_upload.counts.values())
+
+
+def test_an_app_push_does_not_overwrite_a_sheet_edit_only_the_snapshot_shows():
+    result = _plan([], overrides=TRAVEL, heads=_head("Dining Out"))
+
+    assert result.outbox == [] and result.intents == []
+    assert result.conflicts[0]["kind"] == "value_conflict"
+
+
+def test_a_category_given_to_a_row_deleted_from_the_sheet_is_reported_not_pushed():
+    base = [{**DINING_BASE[0], "value": EXCLUDED}]
+    deleted = _edit(_ledger(), None, ["row_deleted"])
+
+    result = _plan([deleted], base=base, overrides=TRAVEL)
+
+    assert result.outbox == []
+    assert [(c["sheet"], c["app"]) for c in result.conflicts] == [(EXCLUDED, "Travel")]
+
+
+def test_a_corrected_added_row_replaces_its_adjustment():
+    typo = _plan([_added()])
+    fixed = _added(**{"Debit Less Credit": "$55.00"})
+    head = {"f1": [fixed["after"]]}
+
+    result = _plan([fixed], imported=_imported(*typo.intents), heads=head)
+
+    assert [i["action"] for i in result.intents] == ["budget_adjust", "revoke"]
+    assert result.intents[0]["set"]["amount"] == 55.0
+    assert result.intents[1]["revokes"] == typo.intents[0]["id"]
+    assert "$50.00  Farmers market  category  Groceries → removed" in tool.format_plan(result)
+
+
+def test_a_deleted_added_row_is_revoked_only_when_the_snapshot_shows_it_gone():
+    first = _plan([_added()])
+    imported = _imported(*first.intents)
+
+    gone = _plan([], imported=imported, heads=_head())
+    still_there = _plan([], imported=imported, heads={"f1": [_added()["after"]]})
+    unknown = _plan([], imported=imported)
+
+    assert [i["revokes"] for i in gone.intents] == [first.intents[0]["id"]]
+    assert still_there.intents == [] and unknown.intents == []
+
+
+def test_two_identical_added_rows_are_two_adjustments():
+    both = _plan([_added(), _added()])
+    again = _plan([_added(), _added()], imported=_imported(*both.intents))
+    one_left = _plan([_added()], imported=_imported(*both.intents),
+                     heads={"f1": [_added()["after"]]})
+
+    assert both.counts["adjustments"] == 2
+    assert again.intents == []
+    assert one_left.counts["adjustments_revoked"] == 1 and one_left.counts["adjustments"] == 0
+
+
+def test_an_adjustment_revoked_in_the_app_is_not_imported_again():
+    first = _plan([_added()])
+
+    result = _plan([_added()], imported=_imported(*first.intents, live=False))
+
+    assert result.intents == []
+
+
+def test_an_unreadable_added_row_keeps_the_adjustment_it_had():
+    first = _plan([_added()])
+    typo = _added(Category="Grocerys")
+
+    result = _plan([typo], imported=_imported(*first.intents), heads={"f1": [typo["after"]]})
+
+    assert result.intents == [] and result.counts["skipped_unknown_category"] == 1
+
+
+def test_a_copy_of_a_bank_row_is_not_counted_on_top_of_it():
+    result = _plan([_added(txn_id="t1")])
+
+    assert result.intents == [] and result.counts["skipped_copied_row"] == 1
+
+
+def test_changes_the_sync_cannot_carry_are_counted():
+    amount = _edit(_ledger(), _ledger(**{"Debit Less Credit": "$12.00"}), ["amount_change"])
+    trip = [{"file_id": "f1", "row_id": "t1", "field": "note", "value": "trip"}]
+
+    assert _plan([amount]).counts["skipped_unsupported_field"] == 1
+    assert _plan([], base=trip).counts["skipped_cleared_note"] == 1
 
 
 def test_format_plan_lists_changes_and_conflicts_by_sheet():
@@ -697,3 +833,32 @@ def test_the_summary_names_only_counts_that_moved():
     assert tool.format_counts(counts) == "sheet sync: nothing to do\n"
     counts.update(pulled=2, skipped_ambiguous=1)
     assert tool.format_counts(counts) == "sheet sync: pulled 2, skipped_ambiguous 1\n"
+
+
+def test_added_rows_survive_a_crash_before_base_is_written(tmp_path, monkeypatch):
+    root = _root(tmp_path, [_added()], [_manifest()], ["Groceries"])
+    log = root / "plaid_category_transformer" / "data" / "manual_edits.jsonl"
+
+    def fail(*_args):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(tool, "_write_if_changed", fail)
+        with pytest.raises(OSError):
+            tool.main(["--data-root", str(root), "--accept-backfill"])
+    tool.main(["--data-root", str(root), "--accept-backfill"])
+
+    assert log.read_text(encoding="utf-8").count("budget_adjust") == 1
+
+
+def test_snapshots_are_read_with_the_uploaded_columns(tmp_path):
+    columns = list(LEDGER) + ["ID"]
+    row = [*_ledger(Category="Dining Out").values(), "t1", "a stray remark"]
+    (tmp_path / "f1.baseline.csv").write_text(",".join(columns) + "\n", encoding="utf-8")
+    (tmp_path / "f1.head.csv").write_text(",".join(row) + "\n\n", encoding="utf-8")
+    (tmp_path / "f2.head.csv").write_text("no baseline beside it\n", encoding="utf-8")
+
+    heads = tool.read_heads(tmp_path)
+
+    assert list(heads) == ["f1"]
+    assert [(r["ID"], r["Category"]) for r in heads["f1"]] == [("t1", "Dining Out")]
