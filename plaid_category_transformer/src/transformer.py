@@ -435,6 +435,17 @@ def _log_adopt_conflicts(conflict_log: str | None, report, prior: dict,
           f"logged to {conflict_log}")
 
 
+def _with_newest_claude_stamps(merged: dict[str, dict], remote: dict[str, dict]) -> dict:
+    """``claude_audited_at`` is metadata, so a row differing only in it keeps its local copy
+    and would push the other machine's stamp off the Drive head."""
+    out = dict(merged)
+    for tid in merged.keys() & remote.keys():
+        stamp = remote[tid].get("claude_audited_at") or ""
+        if stamp > (merged[tid].get("claude_audited_at") or ""):
+            out[tid] = {**merged[tid], "claude_audited_at": stamp}
+    return out
+
+
 def adopt_drive_head(prior: dict[str, dict], *, edits_path: str | None = None,
                      force_push: bool = False, conflict_log: str | None = None,
                      secrets_dir: str = _SECRETS_DIR) -> dict[str, dict]:
@@ -494,7 +505,7 @@ def adopt_drive_head(prior: dict[str, dict], *, edits_path: str | None = None,
         metadata_fields=("txn_owner", "category_audited_at", "claude_audited_at"),
         conflict_resolver=_newer_audit_wins)
     if not report.conflicts and not report.remote_only:
-        return prior        # in sync, or local-ahead — nothing to adopt
+        return _with_newest_claude_stamps(report.merged, remote)
     _log_adopt_conflicts(conflict_log, report, prior, remote)
     kept_local = sum(1 for k in report.conflicts if report.merged[k] is prior[k])
     print(f"  drive head: adopting remote work — {len(report.remote_only)} "
@@ -502,7 +513,7 @@ def adopt_drive_head(prior: dict[str, dict], *, edits_path: str | None = None,
           f"by newest audit stamp ({kept_local} kept local, "
           f"{len(report.conflicts) - kept_local} took remote), "
           f"{len(report.local_only)} local-only row(s) kept.")
-    return report.merged
+    return _with_newest_claude_stamps(report.merged, remote)
 
 
 def run(*, input_path: str, out_jsonl: str, out_csv: str, flags_csv: str, log_path: str,

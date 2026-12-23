@@ -408,3 +408,12 @@ def given_an_edit_session_when_no_drive_then_it_finishes_and_pushes_nothing(edit
 
     assert FakePushDriveSync.pushes == []
     assert "Replayed 0 intent(s)" in capsys.readouterr().out
+
+
+def given_only_the_head_knows_claude_looked_when_adopted_then_the_stamp_is_kept(store_of):
+    stamp = "2026-02-01T00:00:00+00:00"
+    _set_remote_store(store_of({"claude_audited_at": stamp}))
+
+    adopted = tr.adopt_drive_head(store_of({}))
+
+    assert adopted["txn_1"]["claude_audited_at"] == stamp
