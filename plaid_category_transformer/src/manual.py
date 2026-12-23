@@ -43,6 +43,7 @@ from datetime import datetime
 from .incremental import HASH_PENDING_REVOKED, SOURCE_HASH_FIELD
 from .paths import DATA_DIR
 from .pfc_taxonomy import is_valid
+from .review import prompt_pick_category
 from .rules import contains_word, normalize_merchant
 from .schema import clear_review_flag, set_provenance, stamp_audited_at
 
@@ -478,68 +479,71 @@ def run_edit_session(store: dict[str, dict], edits_path: str, *,
     intents) and ``revoke <id>``. Returns the number of entries appended. No-ops off a
     TTY so a piped run can't block; ``input_fn``/``out`` are injectable for tests.
     """
-    from .review import prompt_pick_category
-
     if not sys.stdin.isatty():
         out("stdin is not a TTY — skipping the interactive edit session.")
         return 0
     out("Manual edit session. Enter a merchant/text search, 'id:<transaction_id>', "
         "'list' (current intents), 'revoke <id>', or 'q' to finish.")
     appended = 0
-    while True:
-        cmd = input_fn("edit> ").strip()
-        if not cmd:
-            continue
-        if cmd.lower() == "q":
-            return appended
-        if cmd.lower() == "list":
-            for it in resolve_intents(load_intents(edits_path)):
-                tgt = (it["match"].get("transaction_id")
-                       or (it.get("snapshot") or {}).get("merchant_name")
-                       or it["match"].get("merchant_name_normalized"))
-                out(f"  {it['id']}  [{it['scope']}] {tgt} → "
-                    f"{it['set']['primary']}/{it['set']['detailed']}  {it.get('note', '')}")
-            continue
-        if cmd.lower().startswith("revoke "):
-            rid = cmd.split(None, 1)[1].strip()
-            if rid not in {it["id"] for it in resolve_intents(load_intents(edits_path))}:
-                out(f"  no applicable intent with id {rid!r} (see 'list').")
+    try:
+        while True:
+            cmd = input_fn("edit> ").strip()
+            if not cmd:
                 continue
-            append_intent(edits_path, build_revoke(rid, source="cli"))
-            appended += 1
-            out(f"  revoked {rid} — the row reverts and re-audits on the next run.")
-            continue
+            if cmd.lower() == "q":
+                return appended
+            if cmd.lower() == "list":
+                for it in resolve_intents(load_intents(edits_path)):
+                    tgt = (it["match"].get("transaction_id")
+                           or (it.get("snapshot") or {}).get("merchant_name")
+                           or it["match"].get("merchant_name_normalized")
+                           or it["match"].get("description_contains"))
+                    out(f"  {it['id']}  [{it['scope']}] {tgt} → "
+                        f"{it['set']['primary']}/{it['set']['detailed']}  {it.get('note', '')}")
+                continue
+            if cmd.lower().startswith("revoke "):
+                rid = cmd.split(None, 1)[1].strip()
+                if rid not in {it["id"] for it in resolve_intents(load_intents(edits_path))}:
+                    out(f"  no applicable intent with id {rid!r} (see 'list').")
+                    continue
+                append_intent(edits_path, build_revoke(rid, source="cli"))
+                appended += 1
+                out(f"  revoked {rid} — the row reverts and re-audits on the next run.")
+                continue
 
-        matches = search_rows(store, cmd)
-        if not matches:
-            out("  no matching rows.")
-            continue
-        for i, (tid, rec) in enumerate(matches):
-            pfc = rec.get("personal_finance_category") or {}
-            out(f"  {i:2}. {rec.get('date')}  {rec.get('merchant_name') or rec.get('name')}"
-                f"  {rec.get('amount')}  [{pfc.get('primary')}/{pfc.get('detailed')}]")
-        raw = input_fn("  row # (or blank to cancel): ").strip()
-        if not raw.isdigit() or not (0 <= int(raw) < len(matches)):
-            continue
-        tid, rec = matches[int(raw)]
-        _render_row(rec, out)
-        picked = prompt_pick_category(input_fn, out)
-        if picked is None:
-            out("  (cancelled)")
-            continue
-        scope = "merchant" if input_fn(
-            "  scope — [t]his transaction only / [m]erchant-wide: "
-        ).strip().lower().startswith("m") else "transaction"
-        note = input_fn("  note (why?): ").strip()
-        try:
-            intent = build_intent(scope=scope, primary=picked[0], detailed=picked[1],
-                                  record=rec, note=note, source="cli")
-        except ValueError as e:
-            out(f"  not saved: {e}")
-            continue
-        append_intent(edits_path, intent)
-        appended += 1
-        out(f"  saved intent {intent['id']} ({scope}) → {picked[0]}/{picked[1]}")
+            matches = search_rows(store, cmd)
+            if not matches:
+                out("  no matching rows.")
+                continue
+            for i, (tid, rec) in enumerate(matches):
+                pfc = rec.get("personal_finance_category") or {}
+                out(f"  {i:2}. {rec.get('date')}  {rec.get('merchant_name') or rec.get('name')}"
+                    f"  {rec.get('amount')}  [{pfc.get('primary')}/{pfc.get('detailed')}]")
+            raw = input_fn("  row # (or blank to cancel): ").strip()
+            if not raw.isdigit() or not (0 <= int(raw) < len(matches)):
+                continue
+            tid, rec = matches[int(raw)]
+            _render_row(rec, out)
+            picked = prompt_pick_category(input_fn, out)
+            if picked is None:
+                out("  (cancelled)")
+                continue
+            scope = "merchant" if input_fn(
+                "  scope — [t]his transaction only / [m]erchant-wide: "
+            ).strip().lower().startswith("m") else "transaction"
+            note = input_fn("  note (why?): ").strip()
+            try:
+                intent = build_intent(scope=scope, primary=picked[0], detailed=picked[1],
+                                      record=rec, note=note, source="cli")
+            except ValueError as e:
+                out(f"  not saved: {e}")
+                continue
+            append_intent(edits_path, intent)
+            appended += 1
+            out(f"  saved intent {intent['id']} ({scope}) → {picked[0]}/{picked[1]}")
+    except (EOFError, KeyboardInterrupt):
+        out("")     # Ctrl-D / Ctrl-C mean finish: the caller replays what was saved
+        return appended
 
 
 def _revert_manual(rec: dict) -> None:

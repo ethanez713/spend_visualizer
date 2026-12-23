@@ -102,3 +102,24 @@ def given_no_flags_when_review_then_noop(make_record):
     ensure_new_columns(store["b"])
     summary = run_review(store, None, input_fn=_driver([]), out=lambda *a, **k: None)
     assert summary == {"accepted": 0, "rejected": 0, "repicked": 0, "skipped": 0, "log": []}
+
+
+@pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
+def given_session_cut_short_when_reviewing_then_earlier_decisions_are_returned(
+        store_of, monkeypatch, interrupt):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    flag = {"category_review_flag": "1", "category_review_primary": "FOOD_AND_DRINK",
+            "category_review_detailed": "FOOD_AND_DRINK_COFFEE"}
+    store = store_of(*({**flag, "transaction_id": tid} for tid in ("t1", "t2", "t3")))
+    answers = iter(["a", "e"])
+
+    def answer(_prompt):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise interrupt from None
+
+    summary = run_review(store, None, input_fn=answer, out=lambda *a: None)
+
+    assert (summary["accepted"], summary["skipped"]) == (1, 2)
+    assert [entry["transaction_id"] for entry in summary["log"]] == ["t1"]

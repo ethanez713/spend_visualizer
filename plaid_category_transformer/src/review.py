@@ -120,6 +120,30 @@ def prompt_pick_category(input_fn, out) -> tuple[str, str] | None:
     return primary, details[int(raw)]
 
 
+def _adjudicate(rec: dict, choice: str, memory: MerchantMemory | None,
+                input_fn, out) -> dict | None:
+    """Carry out one choice. Returns what the log records, or None when nothing was decided."""
+    if choice == "a":
+        picked = rec.get("category_review_primary"), rec.get("category_review_detailed")
+        accept_flag(rec, memory)
+        action = "accepted"
+    elif choice == "e":
+        chosen = prompt_pick_category(input_fn, out)
+        if chosen is None:
+            out("  (cancelled — left flagged)")
+            return None
+        picked = chosen
+        repick_flag(rec, *picked, memory)
+        action = "repicked"
+    elif choice == "r":
+        picked = None, None
+        reject_flag(rec)
+        action = "rejected"
+    else:
+        return None
+    return {"action": action, "applied_primary": picked[0], "applied_detailed": picked[1]}
+
+
 def run_review(store: dict[str, dict], memory: MerchantMemory | None = None, *,
                input_fn=input, out=print) -> dict:
     """Walk flagged rows interactively. Returns a summary dict of counts + a log list.
@@ -140,41 +164,22 @@ def run_review(store: dict[str, dict], memory: MerchantMemory | None = None, *,
         return summary
 
     out(f"Reviewing {len(flags)} flagged row(s). [a]ccept / [r]eject / [e]dit / [s]kip / [q]uit")
-    for n, (tid, rec) in enumerate(flags, 1):
-        _render(rec, n, len(flags), out)
-        choice = input_fn("  > ").strip().lower()[:1]
-        action = None
-        if choice == "a":
-            sp, sd = rec.get("category_review_primary"), rec.get("category_review_detailed")
-            accept_flag(rec, memory)
-            action = "accepted"
-        elif choice == "e":
-            picked = prompt_pick_category(input_fn, out)
-            if picked is None:
-                out("  (cancelled — left flagged)")
-                summary["skipped"] += 1
-                continue
-            sp, sd = picked
-            repick_flag(rec, sp, sd, memory)
-            action = "repicked"
-        elif choice == "r":
-            sp = sd = None
-            reject_flag(rec)
-            action = "rejected"
-        elif choice == "q":
-            out("  Stopping; remaining flags left in place.")
-            summary["skipped"] += len(flags) - n + 1
-            break
-        else:  # skip / unrecognized
-            summary["skipped"] += 1
-            continue
-
-        summary[action] += 1
-        summary["log"].append({
-            "timestamp": datetime.now().isoformat(timespec="seconds"),
-            "transaction_id": tid, "action": action,
-            "applied_primary": sp, "applied_detailed": sd,
-        })
+    try:
+        for n, (tid, rec) in enumerate(flags, 1):
+            _render(rec, n, len(flags), out)
+            choice = input_fn("  > ").strip().lower()[:1]
+            if choice == "q":
+                break
+            entry = _adjudicate(rec, choice, memory, input_fn, out)
+            if entry is not None:
+                summary[entry["action"]] += 1
+                summary["log"].append({
+                    "timestamp": datetime.now().isoformat(timespec="seconds"),
+                    "transaction_id": tid, **entry,
+                })
+    except (EOFError, KeyboardInterrupt):
+        out("")     # Ctrl-D / Ctrl-C mean quit: the caller saves what was decided
+    summary["skipped"] = len(flags) - len(summary["log"])
 
     out(f"\nDone: {summary['accepted']} accepted, {summary['repicked']} re-picked, "
         f"{summary['rejected']} rejected, {summary['skipped']} skipped.")

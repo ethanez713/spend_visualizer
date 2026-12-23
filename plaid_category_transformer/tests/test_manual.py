@@ -493,3 +493,20 @@ def given_valid_and_defective_matches_when_checked_then_the_problem_is_named():
     assert "usable phrase" in match_problem("description", {"description_contains": "ab"})
     assert "unrecognized match field" in match_problem("transaction", {"transaction_id": "t", "x": 1})
     assert "unknown scope" in match_problem("galaxy", {})
+
+
+def given_session_cut_short_when_editing_then_saved_intents_are_counted(
+        tmp_path, make_record, monkeypatch):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    edits = str(tmp_path / "edits.jsonl")
+    pinned = append_intent(edits, build_intent(
+        scope="transaction", primary="TRAVEL", detailed="TRAVEL_FLIGHTS", record=make_record()))
+    answers = iter([f"revoke {pinned['id']}"])
+
+    def answer(_prompt):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise EOFError from None
+
+    assert run_edit_session({}, edits, input_fn=answer, out=lambda *a: None) == 1
