@@ -176,3 +176,10 @@ def test_iso_week_stays_out_of_the_hierarchical_time_path():
 def test_md_text_neutralises_markup_in_data():
     assert md_text("**1234 $5_a") == r"\*\*1234 \$5\_a"
     assert md_text("Plain Name") == "Plain Name"
+
+
+def test_a_table_key_follows_its_rows_and_their_order():
+    from viz import rows_key
+    assert rows_key("t", ["a", "b"]) == rows_key("t", ["a", "b"])
+    assert len({rows_key("t", ["a", "b"]), rows_key("t", ["b", "a"]), rows_key("t", ["a"]),
+                rows_key("t", ["a", "b"], ["x", "y"])}) == 4

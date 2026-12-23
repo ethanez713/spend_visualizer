@@ -83,3 +83,16 @@ def test_given_a_merchant_when_opened_then_any_other_can_be_merged_by_hand(
     assert not at.exception, [str(e.value) for e in at.exception]
     assert "into" in _lines(isolate_writes)[0]["set"]
     assert len(widget(at.selectbox, key="merchant_search").options) < before
+
+
+def test_given_two_subscriptions_under_one_name_when_merchants_opens_then_both_are_listed(
+        boot_app, cube_df):
+    recurring = cube_df[(cube_df["recurrence"] == "recurring") & (cube_df["flow"] == "spend")]
+    ids = recurring.groupby("merchant")["merchant_id"].nunique()
+    if ids.empty or ids.max() < 2:
+        pytest.skip("no two recurring merchants share a name in the archive")
+
+    at = boot_app("Merchants")
+
+    schedule = next(d.value for d in at.dataframe if "Next expected" in d.value.columns)
+    assert (schedule["Merchant"] == ids.idxmax()).sum() == ids.max()

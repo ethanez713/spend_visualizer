@@ -29,7 +29,7 @@ from config_io import Budget
 from cube import Cube, GroupingSpec, CATEGORY_LEVELS, CATEGORY_LEVEL_BY_NAME
 import theme
 from periods import averaging_months, month_span, month_start, previous_period
-from viz import humanize_atom, money, plural, sanitize_for_csv, style_table, table_height
+from viz import humanize_atom, money, plural, rows_key, sanitize_for_csv, style_table, table_height
 from views._budget_edit import bulk_panel
 from views._widgets import correction_form, hide_button, transaction_detail
 
@@ -266,7 +266,7 @@ def _spend_table(cube, spec, level_col, level_name, table, raw_vals, hidden_flag
         style_table(disp, money_cols=money_cols, int_cols=["Txns"], heat_cols=heat_cols,
                     diverging=diverging, grey_rows=grey),
         width="stretch", on_select="rerun", selection_mode="multi-row",
-        key=f"spend_sel_{level_col}", height=table_height(len(disp)),
+        key=rows_key(f"spend_sel_{level_col}", raw_vals), height=table_height(len(disp)),
     )
 
     sel = []

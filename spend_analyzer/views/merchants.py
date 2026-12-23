@@ -14,7 +14,7 @@ import recurring
 import state
 import theme
 from cube import Cube, GroupingSpec
-from viz import blank_if_missing, md_text, money, money_md, plural, style_table, table_height
+from viz import blank_if_missing, md_text, money, money_md, plural, rows_key, style_table, table_height
 from views._widgets import fix_categorization, hide_button, transaction_detail
 
 _TOP_MERCHANTS = 40
@@ -104,11 +104,12 @@ def render(cube: Cube, spec: GroupingSpec, anchor: date) -> None:
     show = table[["Logo", "Merchant", "Category", "Total", "Visits", "Avg", "First", "Last"]]
     st.caption(f"The {len(table)} largest by spend. Select a row to open that merchant, "
                "or search every merchant below.")
+    table_key = rows_key("merchant_pick", table["_mid"])
     event = st.dataframe(
         style_table(show, money_cols=["Total", "Avg"], int_cols=["Visits"],
                     heat_cols=["Total"], grey_rows=table["_hidden"]),
         width="stretch", height=table_height(len(show), 12), hide_index=True,
-        on_select="rerun", selection_mode="single-row", key="merchant_pick",
+        on_select="rerun", selection_mode="single-row", key=table_key,
         column_config={"Logo": st.column_config.ImageColumn("", width="small")},
     )
     picked = event.selection["rows"] if event and "rows" in event.selection else []
@@ -116,14 +117,17 @@ def render(cube: Cube, spec: GroupingSpec, anchor: date) -> None:
     searched = st.selectbox("Merchant", everyone, index=None, key="merchant_search",
                             placeholder=f"Search {len(everyone)} merchants",
                             label_visibility="collapsed")
-    # A fresh row click wins over an older search and the reverse, so whichever
-    # control was used last decides the merchant shown.
+    # A fresh row click wins over an older search and the reverse, so whichever control was
+    # used last decides the merchant shown. New rows in the table are neither.
     row_pick = table["Merchant"].iloc[picked[0]] if picked else None
-    last = st.session_state.get("_merchant_last", (None, None))
-    if (row_pick, searched) != last:
-        st.session_state["_merchant_shown"] = (
-            searched if searched != last[1] and searched else row_pick or searched)
-        st.session_state["_merchant_last"] = (row_pick, searched)
+    last_key, last_pick, last_search = st.session_state.get("_merchant_last", (None, None, None))
+    if searched != last_search and searched:
+        st.session_state["_merchant_shown"] = searched
+    elif row_pick != last_pick and row_pick:
+        st.session_state["_merchant_shown"] = row_pick
+    elif table_key == last_key and (row_pick, searched) != (last_pick, last_search):
+        st.session_state["_merchant_shown"] = row_pick or searched
+    st.session_state["_merchant_last"] = (table_key, row_pick, searched)
     shown = st.session_state.get("_merchant_shown")
     if shown in everyone:
         _merchant_detail(rows, shown, cube.df)
@@ -177,19 +181,20 @@ def _recurring(rows: pd.DataFrame, anchor: date) -> None:
     c[2].metric("Overdue", f"{int(sched['Overdue'].sum())} of {len(sched)} merchants",
                 help="The next expected charge date has passed without a charge, which "
                      "usually means the subscription ended.")
-    show = sched.drop(columns=["merchant_id", "Overdue"]).set_index("Merchant")
+    show = sched.drop(columns=["merchant_id", "Overdue"])
     show["Next expected"] = [f"{n} (overdue)" if o else n
                              for n, o in zip(sched["Next expected"], sched["Overdue"])]
+    recurring_key = rows_key("recurring_pick", sched["merchant_id"])
     event = st.dataframe(
         style_table(show, money_cols=["Typical charge", "Monthly"], int_cols=["Charges"],
                     heat_cols=["Monthly"]),
-        width="stretch", height=table_height(len(show)),
-        on_select="rerun", selection_mode="single-row", key="recurring_pick")
+        width="stretch", height=table_height(len(show)), hide_index=True,
+        on_select="rerun", selection_mode="single-row", key=recurring_key)
     st.caption("Select a row to open that merchant above.")
     picked = page_nav.picked_row(event)
     # The selection outlives the rerun, so only a newly picked row may replace the merchant shown.
-    if picked != st.session_state.get("_recurring_last"):
-        st.session_state["_recurring_last"] = picked
+    if (recurring_key, picked) != st.session_state.get("_recurring_last"):
+        st.session_state["_recurring_last"] = (recurring_key, picked)
         if picked is not None:
             st.session_state["_merchant_shown"] = sched["Merchant"].iloc[picked]
             st.rerun()

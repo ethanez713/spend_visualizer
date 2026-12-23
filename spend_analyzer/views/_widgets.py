@@ -10,7 +10,7 @@ import manual_edits
 import rules_bridge
 import state
 from viz import (PROVENANCE_BADGES, blank_if_missing, category_pair, humanize_atom, md_text, money_cents, money_md, plural,
-                 provenance_why, table_height)
+                 provenance_why, rows_key, table_height)
 
 # Columns shown in a raw transaction-detail table.
 # What a person scans for comes first; the raw description and the provenance codes
@@ -50,7 +50,8 @@ def transaction_detail(rows: pd.DataFrame, title: str = "Transactions",
     st.caption(f"{md_text(title)} — {plural(len(disp), 'transaction')} · {money_md(_net(rows))}  "
                "·  tick Flag on a row to fix its category")
     edited = st.data_editor(
-        disp.style.format({"display_amount": money_cents}), width="stretch", hide_index=True, key=f"txned_{key}",
+        disp.style.format({"display_amount": money_cents}), width="stretch", hide_index=True,
+        key=rows_key(f"txned_{key}", ordered["transaction_id"]),
         height=table_height(len(disp), max_rows),
         disabled=[c for c in disp.columns if c not in ("Flag", "Open")],
         column_config={
@@ -84,7 +85,7 @@ def transaction_detail(rows: pd.DataFrame, title: str = "Transactions",
     for i in flagged[:6]:
         r = ordered.iloc[i]
         label = f"{r.get('merchant')} · {money_cents(r.get('display_amount', 0))} · {r.get('date_resolved')}"
-        fix_categorization(row=r, label=label, key=f"txn_{key}_{i}", expanded=True)
+        fix_categorization(row=r, label=label, key=f"txn_{key}_{r['transaction_id']}", expanded=True)
 
 
 def _net(rows: pd.DataFrame) -> float:

@@ -55,6 +55,7 @@ def sector_labels(page: Page) -> list[dict]:
     bounding boxes, largest first (a big label = a comfortably clickable slice)."""
     page.locator(CHART_IFRAME).scroll_into_view_if_needed()
     texts = chart_frame(page).locator("g.slicetext text")
+    expect(texts.first).to_be_visible(timeout=15000)
     out = []
     for i in range(texts.count()):
         el = texts.nth(i)

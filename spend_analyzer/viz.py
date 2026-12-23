@@ -1,9 +1,12 @@
 """Shared presentation helpers: formatting, heatmaps, safe export."""
 from __future__ import annotations
 
+import hashlib
+
 import pandas as pd
 
 import theme
+
 
 def money(x: float) -> str:
     """Whole dollars for a total; cents only under $10, where rounding would hide the
@@ -37,6 +40,13 @@ def md_text(s: str) -> str:
     """Data shown inside a Markdown surface, with its markup characters neutralised:
     a merchant called ``**1234`` is a name, not a bold run."""
     return str(s).translate(_MD_SPECIAL)
+
+
+def rows_key(prefix: str, *columns) -> str:
+    """A widget key for a table showing exactly these rows. Streamlit keeps ticks and edits
+    by row position, so a table whose rows change under one key hands them to other rows."""
+    shown = "\x1e".join("\x1f".join(map(str, column)) for column in columns)
+    return f"{prefix}_{hashlib.sha1(shown.encode()).hexdigest()[:12]}"
 
 
 _ROW_PX = 35

@@ -60,6 +60,19 @@ def test_given_transaction_flag_ticked_then_fix_expander_opens(app):
     assert_no_exception(app)
 
 
+def test_given_a_flagged_transaction_when_the_list_is_re_sorted_then_no_other_row_is_flagged(app):
+    click_grid_cell(app, grid_canvas(app, 1), row=0, col_center_x=FLAG_COL_X)
+    expect(app.get_by_text("Fix categorization —").first).to_be_visible()
+
+    app.locator('[class*="st-key-txn_sort"]').get_by_role("combobox").click()
+    app.keyboard.type("Largest")
+    expect(app.get_by_role("option", name="Largest")).to_be_visible()
+    app.keyboard.press("Enter")
+    wait_idle(app)
+
+    expect(app.get_by_text("Fix categorization —")).to_have_count(0)
+
+
 def test_given_merchant_picked_in_dropdown_then_detail_follows(app):
     go(app, "Merchants")
     app.locator('[data-testid="stMain"]').get_by_role("combobox").first.click()

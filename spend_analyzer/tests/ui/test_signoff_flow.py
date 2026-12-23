@@ -37,11 +37,18 @@ def test_given_no_signoffs_when_baseline_pressed_then_one_signoff_of_the_sheet_r
     assert written[0]["set"]["reviewed"] == expected
 
 
+SIGN_DINING = "so_Dining Out_sign"
+
+
+def _is_dining_check(key) -> bool:
+    return (key or "").startswith("so_Dining Out_") and key.endswith("_checked")
+
+
 def _sign_off_dining(at) -> None:
-    checked = [c for c in at.checkbox if c.key == "so_dining_out_0_checked"]
+    checked = [c for c in at.checkbox if _is_dining_check(c.key)]
     if checked:
         checked[0].set_value(True).run()
-    widget(at.button, key="so_dining_out_0_sign").click()
+    widget(at.button, key=SIGN_DINING).click()
     at.run()
 
 
@@ -51,11 +58,11 @@ def test_given_more_rows_than_the_grid_shows_when_signing_then_a_confirm_enables
         pytest.skip("no group larger than the grid in the archive")
     at = boot_app("Review")
 
-    sign = widget(at.button, key="so_dining_out_0_sign")
+    sign = widget(at.button, key=SIGN_DINING)
     assert sign.disabled and "not shown" in sign.label
 
-    widget(at.checkbox, key="so_dining_out_0_checked").set_value(True).run()
-    assert not widget(at.button, key="so_dining_out_0_sign").disabled
+    next(c for c in at.checkbox if _is_dining_check(c.key)).set_value(True).run()
+    assert not widget(at.button, key=SIGN_DINING).disabled
 
 
 def test_given_a_category_group_when_signed_off_then_one_signoff_of_exactly_its_rows(
@@ -71,7 +78,7 @@ def test_given_a_category_group_when_signed_off_then_one_signoff_of_exactly_its_
     assert not at.exception and len(written) == 1
     assert set(written[0]["set"]["reviewed"]) == dining
     assert set(written[0]["set"]["reviewed"].values()) == {"Dining Out"}
-    assert "so_dining_out_1_sign" not in [b.key for b in at.button]
+    assert SIGN_DINING not in [b.key for b in at.button]
 
 
 def test_given_a_signoff_when_undone_then_revoked_and_the_group_returns(
@@ -88,7 +95,7 @@ def test_given_a_signoff_when_undone_then_revoked_and_the_group_returns(
     entries = [json.loads(line) for line in isolate_writes.read_text().splitlines()]
     assert not at.exception
     assert {"action": "revoke", "revokes": sign_id}.items() <= entries[-1].items()
-    assert "so_dining_out_1_sign" in [b.key for b in at.button]
+    assert SIGN_DINING in [b.key for b in at.button]
 
 
 def _named_merchant_row(app_df):
@@ -109,8 +116,8 @@ def test_given_a_merchant_offer_when_accepted_then_a_merchant_budget_rule_is_wri
         boot_app, isolate_writes, app_df):
     record = _named_merchant_row(app_df)
     at = boot_app("Review")
-    at.session_state["so_offers"] = [{"transaction_id": record["transaction_id"],
-                                      "merchant": "Some merchant", "category": "Travel"}]
+    at.session_state["so_offers"] = {"Some merchant": {
+        "transaction_id": record["transaction_id"], "merchant": "Some merchant", "category": "Travel"}}
     at.run()
 
     widget(at.button, key=f"so_offer_{record['transaction_id']}_yes").click()
@@ -131,7 +138,7 @@ def test_given_own_merchant_rule_in_the_batch_when_changed_then_revoked_and_repl
     budget_edits.append_edits([rule], str(isolate_writes))
     at = boot_app("Review")
 
-    widget(at.selectbox, key=f"so_rule_{rule['id']}_cat").set_value("Gifts/Charity")
+    widget(at.selectbox, key=f"so_rule_{rule['id']}_cat").set_value("Groceries")
     at.run()
     widget(at.button, key=f"so_rule_{rule['id']}_change").click()
     at.run()
@@ -139,5 +146,5 @@ def test_given_own_merchant_rule_in_the_batch_when_changed_then_revoked_and_repl
     written = _intents(isolate_writes)[1:]
     assert not at.exception
     assert [e["action"] for e in written] == ["budget_edit", "revoke"]
-    assert written[0]["match"] == rule["match"] and written[0]["set"] == {"budget_category": "Gifts/Charity"}
+    assert written[0]["match"] == rule["match"] and written[0]["set"] == {"budget_category": "Groceries"}
     assert written[1]["revokes"] == rule["id"]

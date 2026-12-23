@@ -14,7 +14,7 @@ OPEN_COL_X = 110     # the Open tick's column center in the transaction editor
 
 
 def _pick_first_row(page: Page, key: str) -> None:
-    click_grid_cell(page, page.locator(f'.st-key-{key} [data-testid="stDataFrame"]'), row=0,
+    click_grid_cell(page, page.locator(f'[class*="st-key-{key}"] [data-testid="stDataFrame"]'), row=0,
                     col_center_x=CHECKBOX_X)
 
 
@@ -60,7 +60,7 @@ def test_given_cash_flow_row_when_picked_then_spending_shows_that_period(app):
 
 def test_given_largest_purchase_open_ticked_then_spending_searches_the_merchant(app):
     go(app, "Overview")
-    click_grid_cell(app, app.locator('.st-key-txned_overview_top [data-testid="stDataFrame"]'), row=0,
+    click_grid_cell(app, app.locator('[class*="st-key-txned_overview_top"] [data-testid="stDataFrame"]'), row=0,
                     col_center_x=OPEN_COL_X)
     _assert_landed_on_spending(app)
     expect(_chip(app, "search ")).to_be_visible()
@@ -76,7 +76,7 @@ def test_given_recurring_row_when_picked_then_that_merchant_opens_on_the_same_pa
 
 
 def test_given_spend_row_when_picked_then_the_focus_moves_and_its_chip_clears_it_for_good(app):
-    click_grid_cell(app, app.locator('.st-key-spend_sel_tier1 [data-testid="stDataFrame"]'), row=0,
+    click_grid_cell(app, app.locator('[class*="st-key-spend_sel_tier1"] [data-testid="stDataFrame"]'), row=0,
                     col_center_x=CHECKBOX_X)
     assert_no_exception(app)
     chip = app.locator('.st-key-chip_wheel_root button')

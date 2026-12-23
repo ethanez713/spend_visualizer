@@ -8,8 +8,6 @@ needs an answer.
 """
 from __future__ import annotations
 
-import re
-
 import pandas as pd
 import streamlit as st
 
@@ -19,12 +17,11 @@ import signoff
 from budget_model import explain as explain_budget_model, load_budget_model
 from budget_table import known_categories
 from config_io import Budget
-from viz import md_text, money_cents, money_md, plural, provenance_why, table_height
+from viz import md_text, money_cents, money_md, plural, provenance_why, rows_key, table_height
 from views._widgets import all_raw_records, raw_record
 
 CHANGED_GROUP = "Changed since you signed off"
 DECIDE_GROUP = "Needs a budget decision"
-GEN_KEY = "so_gen"
 OFFERS_KEY = "so_offers"
 _EDITABLE = ["category", "note"]
 GRID_ROWS = 20
@@ -131,8 +128,11 @@ def _grid(rows: pd.DataFrame, history: dict, edits_by_id: dict) -> pd.DataFrame:
 
 def _block(label: str, rows: pd.DataFrame, df: pd.DataFrame, history: dict,
            options: list[str], edits_by_id: dict) -> None:
-    key = f"so_{_slug(label)}_{st.session_state.get(GEN_KEY, 0)}"
+    key = f"so_{label}"
     grid = _grid(rows, history, edits_by_id)
+    # The key covers what the grid can change, so a save starts it afresh and the other
+    # groups keep the edits not saved yet.
+    grid_key = rows_key(key, grid["transaction_id"], grid["category"], grid["note"])
     with st.container(border=True):
         st.markdown(f"**{md_text(label)}** · {plural(len(rows), 'row')} · "
                     f"{money_md(float(rows['display_amount'].sum()))}")
@@ -147,7 +147,7 @@ def _block(label: str, rows: pd.DataFrame, df: pd.DataFrame, history: dict,
                    *(["was"] if label == CHANGED_GROUP else []), "flags", "history", "why",
                    "account"]
         edited = st.data_editor(
-            grid, key=key, hide_index=True, width="stretch", column_order=columns,
+            grid, key=grid_key, hide_index=True, width="stretch", column_order=columns,
             height=table_height(len(grid), GRID_ROWS),
             disabled=[c for c in grid.columns if c not in _EDITABLE],
             column_config={
@@ -171,7 +171,7 @@ def _block(label: str, rows: pd.DataFrame, df: pd.DataFrame, history: dict,
                        disabled=not changed, width="stretch"):
             _save(grid, edited, sign=False)
         unseen = len(grid) - GRID_ROWS
-        checked = unseen <= 0 or c[2].checkbox(f"I have checked all {len(grid)}", key=f"{key}_checked")
+        checked = unseen <= 0 or c[2].checkbox(f"I have checked all {len(grid)}", key=f"{grid_key}_checked")
         sign_label = (f"Sign off all {len(grid)} rows ({unseen} not shown)…" if unseen > 0
                       else f"Save and sign off {plural(len(grid), 'row')}")
         if c[1].button(sign_label, key=f"{key}_sign", type="primary", width="stretch",
@@ -213,9 +213,8 @@ def _save(grid: pd.DataFrame, edited: pd.DataFrame, *, sign: bool) -> None:
     except (ValueError, OSError) as e:
         st.error(f"Could not save: {e}")
         return
-    st.session_state[GEN_KEY] = st.session_state.get(GEN_KEY, 0) + 1
-    st.session_state[OFFERS_KEY] = [*st.session_state.get(OFFERS_KEY, []),
-                                    *signoff.merchant_offers(grid, edited, raw_record)]
+    offers = st.session_state.setdefault(OFFERS_KEY, {})
+    offers.update({o["merchant"]: o for o in signoff.merchant_offers(grid, edited, raw_record)})
     done = f"Saved {len(edits)} change{'s' if len(edits) != 1 else ''}"
     st.toast(f"{done} and signed off {plural(len(grid), 'row')}. Undo under Recent sign-offs."
              if sign else f"{done}.")
@@ -264,10 +263,6 @@ def _recent(entries: list[dict], limit: int = 5) -> None:
                 st.rerun()
 
 
-def _slug(label: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
-
-
 def _preview(df: pd.DataFrame, ids: list[str]) -> None:
     rows = df[df["transaction_id"].isin(ids)].sort_values("date_resolved", ascending=False)
     st.dataframe(pd.DataFrame({
@@ -277,7 +272,7 @@ def _preview(df: pd.DataFrame, ids: list[str]) -> None:
         hide_index=True, width="stretch", height=table_height(len(rows), 10))
 
 
-def _write(intents: list[dict], done: str, *, revoke: str | None = None) -> None:
+def _write(intents: list[dict], done: str, *, revoke: str | None = None, saved=None) -> None:
     try:
         signoff.append(intents)
         if revoke:
@@ -286,16 +281,18 @@ def _write(intents: list[dict], done: str, *, revoke: str | None = None) -> None
         st.error(f"Could not save: {e}")
         return
     st.toast(done)
+    if saved:
+        saved()
     st.rerun()
 
 
 def _offers(df: pd.DataFrame, current: list[dict], categories: dict) -> None:
     """After a fix, offer the merchant-wide rule it suggests, with the rows it would move."""
-    offers = st.session_state.get(OFFERS_KEY) or []
-    for offer in list(offers):
+    offers = st.session_state.get(OFFERS_KEY) or {}
+    for merchant, offer in list(offers.items()):
         record = raw_record(offer["transaction_id"])
         if record is None:
-            offers.remove(offer)
+            del offers[merchant]
             continue
         rule = signoff.build_rule(record, offer["category"])
         moves = signoff.rule_preview(rule, current, all_raw_records(), categories)
@@ -311,10 +308,10 @@ def _offers(df: pd.DataFrame, current: list[dict], categories: dict) -> None:
                     _preview(df, moves)
             c = st.columns([1, 1, 6])
             if c[0].button("Yes", key=f"{key}_yes", type="primary", width="stretch"):
-                offers.remove(offer)
-                _write([rule], f"{offer['merchant']} now defaults to {offer['category']}.")
+                _write([rule], f"{offer['merchant']} now defaults to {offer['category']}.",
+                       saved=lambda m=merchant: offers.pop(m))
             if c[1].button("No", key=f"{key}_no", width="stretch"):
-                offers.remove(offer)
+                del offers[merchant]
                 st.rerun()
 
 
