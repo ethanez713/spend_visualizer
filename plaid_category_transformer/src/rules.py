@@ -12,14 +12,16 @@ First hit wins. The result is a *suggestion* carried into Stage 2 (the LLM sees 
 recorded as provenance only if it becomes the final value. ``normalize_merchant`` and
 ``contains_word`` do whole-token matching (so 'lime' can't hit 'sublime', etc.).
 
-Memory lives in ``.secrets/merchant_memory.json`` (0600, atomic write); the transformer tops
-it up with each run's final decisions so a once-resolved merchant is a HIGH hit next time.
+Memory lives in ``.secrets/merchant_memory.json`` (0600, atomic write). Only a person's
+``--review`` decision is remembered: an entry overrides the whole merchant, while a rule such
+as COT*FLT or a refund speaks for one row of it.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import sys
 import tempfile
 from dataclasses import dataclass
 
@@ -95,13 +97,16 @@ class MerchantMemory:
         self.path = path
         self.read_only = read_only
         self.store: dict[str, dict] = {}
+        self._unreadable = False
         if path and os.path.isfile(path):
             try:
                 with open(path, encoding="utf-8") as f:
-                    self.store = json.load(f)
-            except Exception as e:  # noqa: BLE001 — corrupt memory must not crash a run
-                print(f"  rules: could not load merchant memory ({e}); starting fresh.")
-                self.store = {}
+                    self.store = {key: entry for key, entry in json.load(f).items()
+                                  if entry.get("primary") and entry.get("detailed")}
+            except (OSError, ValueError, AttributeError) as e:
+                self._unreadable = True
+                print(f"  rules: could not read merchant memory ({type(e).__name__}: {e}); "
+                      "running without it.", file=sys.stderr)
 
     @staticmethod
     def _ent_key(entity_id) -> str | None:
@@ -141,6 +146,9 @@ class MerchantMemory:
             return
         parent = os.path.dirname(os.path.abspath(self.path))
         os.makedirs(parent, mode=0o700, exist_ok=True)
+        if self._unreadable:
+            os.replace(self.path, f"{self.path}.unreadable")
+            self._unreadable = False
         fd, tmp = tempfile.mkstemp(dir=parent, suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:

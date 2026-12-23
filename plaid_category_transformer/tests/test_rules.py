@@ -161,3 +161,27 @@ def given_only_flag_hits_when_applied_then_the_first_still_wins(make_record):
     hit = apply_rules(rec, mem)
 
     assert (hit.rule_name, hit.trust) == ("memory:name", "flag")
+
+
+def given_unreadable_memory_when_saved_then_the_old_file_is_kept(tmp_path, make_record, capsys):
+    path = tmp_path / "merchant_memory.json"
+    path.write_text('{"ent:a": {"primary": "TRAV')
+
+    memory = MerchantMemory(str(path))
+    memory.remember(make_record(), "FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE")
+    memory.save()
+
+    assert "could not read merchant memory" in capsys.readouterr().err
+    assert (tmp_path / "merchant_memory.json.unreadable").read_text() == '{"ent:a": {"primary": "TRAV'
+    assert MerchantMemory(str(path)).lookup(make_record()) is not None
+
+
+def given_memory_entry_without_a_category_when_loaded_then_only_it_is_ignored(tmp_path, make_record):
+    path = tmp_path / "merchant_memory.json"
+    path.write_text('{"ent:ent_bluebottle": {"primary": "FOOD_AND_DRINK"}, "ent:b": '
+                    '{"primary": "TRAVEL", "detailed": "TRAVEL_FLIGHTS"}}')
+
+    memory = MerchantMemory(str(path))
+
+    assert memory.lookup(make_record(merchant_name=None)) is None
+    assert memory.lookup(make_record(merchant_entity_id="b")) is not None

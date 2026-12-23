@@ -83,22 +83,24 @@ def given_low_confidence_row_when_apply_when_high_then_llm_applied(store_of, Fak
     assert rec["category_update_step"] == "llm"
 
 
-def given_an_applied_change_when_transformed_then_memory_learns_it(store_of, FakeLLM_cls):
-    # A COT*FLT row is a mechanical 'auto' rule → applied → taught to memory.
-    store = store_of({"merchant_entity_id": "ent_z", "name": "COT*FLT",
-                      "original_description": "COT*FLT", "merchant_name": "COT", "website": None,
-                      "personal_finance_category": {
-                          "primary": "GENERAL_MERCHANDISE",
-                          "detailed": "GENERAL_MERCHANDISE_OTHER_GENERAL_MERCHANDISE",
-                          "confidence_level": "LOW"}})
+def given_one_row_fixed_by_a_rule_when_the_merchant_sells_something_else_then_it_is_untouched(
+        store_of):
+    # One merchant id, two products: a flight prefix must not turn the hotel into a flight.
+    untrusted = {"primary": "GENERAL_MERCHANDISE",
+                 "detailed": "GENERAL_MERCHANDISE_OTHER_GENERAL_MERCHANDISE",
+                 "confidence_level": "LOW"}
+    merchant = {"merchant_entity_id": "ent_travel", "merchant_name": "Travel Desk",
+                "website": None, "personal_finance_category": untrusted}
     mem = MerchantMemory(path=None)
 
-    _, changes, _ = transform(store, memory=mem, llm=None)
+    _, changes, _ = transform(store_of({**merchant, "name": "COT*FLT",
+                                        "original_description": "COT*FLT"}), memory=mem)
+    hotel = store_of({**merchant, "transaction_id": "txn_2", "name": "COT*HTL",
+                      "original_description": "COT*HTL"})
+    transform(hotel, memory=mem)
 
-    assert len(changes) == 1
-    hit = mem.lookup(store["txn_1"])
-    assert hit is not None
-    assert (hit.primary, hit.detailed) == ("TRAVEL", "TRAVEL_FLIGHTS")
+    assert [c["new_detailed"] for c in changes] == ["TRAVEL_FLIGHTS"]
+    assert hotel["txn_2"]["personal_finance_category"]["detailed"] == "TRAVEL_LODGING"
 
 
 def given_mechanical_suggestion_when_llm_sees_batch_then_suggestion_is_passed(store_of, FakeLLM_cls):

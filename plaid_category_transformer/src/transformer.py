@@ -272,8 +272,6 @@ def transform(store: dict[str, dict], *, levels=PROCESS_CONFIDENCE,
         if dec.action == "apply":
             if set_provenance(rec, dec.primary, dec.detailed, dec.source, dec.reason,
                               dec.confidence):
-                if memory is not None:
-                    memory.remember(rec, dec.primary, dec.detailed)  # → HIGH hit next run
                 changes.append({
                     "timestamp": datetime.now().isoformat(timespec="seconds"),
                     "transaction_id": tid,
@@ -598,9 +596,6 @@ def run(*, input_path: str, out_jsonl: str, out_csv: str, flags_csv: str, log_pa
             rec["category_audited_at"] = prev["category_audited_at"]
         elif not rec.get("category_audited_at"):
             stamp_audited_at(rec)       # new/changed row the stages didn't stamp
-
-    if memory is not None:
-        memory.save()
 
     # Reassemble the full store: carried-over audited rows + freshly audited rows. Rows that
     # vanished upstream are in neither, so they're dropped; dedupe_supersede then drops any
