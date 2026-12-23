@@ -85,6 +85,16 @@ def same_purchase(prev: dict, rec: dict) -> bool:
     return all(prev.get(name) == rec.get(name) for name in _JUDGED_FIELDS)
 
 
+def audit_content_equal(a: dict, b: dict) -> bool:
+    """True when two copies of a row carry identical audit content — i.e. they
+    differ at most in the recency stamp and collector metadata."""
+    strip = ("category_audited_at", "claude_audited_at", "txn_owner")
+    return (json.dumps({k: v for k, v in a.items() if k not in strip},
+                       sort_keys=True, default=str)
+            == json.dumps({k: v for k, v in b.items() if k not in strip},
+                          sort_keys=True, default=str))
+
+
 def _human_settled(prev: dict, rec: dict) -> bool:
     return prev.get("category_update_step") == "review" and same_purchase(prev, rec)
 

@@ -6,7 +6,7 @@ explicit in-session go-ahead, no data in-repo).
 - Test: `./.venv/bin/python -m pytest` — offline; the LLM is injected as a fake
   (`tests/conftest.py FakeLLM`), Drive is stubbed.
 - ALL categorization policy is data in `src/config.py` (rule tables, confidence
-  selection, LLM authority). Logic lives in rules/llm/transformer/manual/schema.
+  selection, LLM authority).
 - Authority order: mechanical `trust="auto"` rules overwrite → LLM flags (or
   auto-applies only per LLM_AUTHORITY on untrusted rows) → manual edit intents trump
   everything and are REPLAYED every run from the append-only intent log.
@@ -26,8 +26,8 @@ explicit in-session go-ahead, no data in-repo).
   `budget_adjust` and `budget_review` entries (a budget category, note, manual row or
   review sign-off; never a PFC category). Replay and `resolve_intents` ignore `src.manual.ANALYZER_ACTIONS` silently;
   a transformer older than that skips them with a warning per entry, nothing worse.
-- **Guards** in `_decide` (`LLM_ASSESSMENT.md`): (1) **sign guard**
-  `transformer._sign_violation` drops any suggestion, a rule's or the LLM's, that puts a `config.INFLOW_PRIMARIES`
+- **Guards** in `authority.decide` (`LLM_ASSESSMENT.md`): (1) **sign guard**
+  `authority.sign_violation` drops any suggestion, a rule's or the LLM's, that puts a `config.INFLOW_PRIMARIES`
   category (INCOME/TRANSFER_IN) on a POSITIVE (outgoing) amount — sign-impossible;
   it's ONE-DIRECTIONAL on purpose (a negative amount on a spend primary is a normal
   refund, so it's never suppressed). (2) **lateral suppression**: an intra-tier-1
@@ -50,7 +50,7 @@ explicit in-session go-ahead, no data in-repo).
   too noisy). A bare run is deterministic rules + sign guard
   only. Flags: `--llm` opts in, `--no-llm` is the explicit (and default) off,
   `--llm-defer` runs rules-only but keeps rows pending for a later `--llm` run;
-  `transformer._resolve_llm_mode` maps the flags + config default to
+  `cli._resolve_llm_mode` maps the flags + config default to
   `(no_llm, defer_llm)`. Re-enabling later = flip the config flag / pass `--llm`
   (the sign guard is model-agnostic). `finance_pipeline` mirrors this (`--llm`
   passthrough; its Ollama preflight warning only fires under `--llm`).
@@ -66,7 +66,7 @@ explicit in-session go-ahead, no data in-repo).
 - `claude_audited_at` is a metadata column: like `txn_owner`/`category_audited_at`
   it's auto-excluded from the source hash (it's in `NEW_COLUMNS`, which
   `incremental._NON_SOURCE_FIELDS` covers), stripped in
-  `transformer._audit_content_equal`, and a `reconcile(metadata_fields=…)` member —
+  `incremental.audit_content_equal`, and a `reconcile(metadata_fields=…)` member —
   so it never triggers a re-audit or a two-writer conflict. Any future metadata
   column needs those same three spots.
 - A run with the LLM requested but unreachable stamps `HASH_PENDING_LLM` so rows

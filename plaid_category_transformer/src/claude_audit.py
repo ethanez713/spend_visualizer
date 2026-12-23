@@ -16,7 +16,7 @@ ritual skips it. A settled pending row reappears under a new ``transaction_id`` 
 re-reviewed automatically); to force a re-review of everything, export with ``full=True``.
 
 These functions are pure (mutate the in-memory store, no I/O / no network); the thin CLI
-wrappers in ``transformer.py`` handle loading, Drive head adoption, persistence, and push.
+wrappers in ``sessions.py`` handle loading, Drive head adoption, persistence, and push.
 """
 from __future__ import annotations
 

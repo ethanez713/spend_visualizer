@@ -15,6 +15,7 @@ import pytest
 
 import persister
 import src.transformer as tr
+from src import drive
 from src.incremental import HASH_PENDING_LLM, SOURCE_HASH_FIELD
 from src.manual import append_intent, build_intent, load_intents
 
@@ -85,7 +86,7 @@ class Machine:
 
 
 def _head() -> dict:
-    return persister.load_jsonl_bytes(SharedDrive.files.get(tr.DRIVE_JSONL_NAME))
+    return persister.load_jsonl_bytes(SharedDrive.files.get(drive.DRIVE_JSONL_NAME))
 
 
 @pytest.fixture
@@ -220,7 +221,7 @@ def given_no_data_directory_when_restoring_from_drive_then_the_log_is_created(
     assert store["txn_1"]["category_update_step"] == "manual"
 
 
-@pytest.mark.parametrize("failing", ["manual_edits.jsonl", tr.DRIVE_JSONL_NAME])
+@pytest.mark.parametrize("failing", ["manual_edits.jsonl", drive.DRIVE_JSONL_NAME])
 def given_an_upload_fails_when_run_then_exits_nonzero_and_no_correction_is_undone(
         machines, monkeypatch, make_record, failing):
     server, desktop = machines

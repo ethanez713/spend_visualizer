@@ -29,7 +29,7 @@ What the design does about it:
   [Claude audit ritual](plaid_category_transformer/README.md#claude-audit-ritual) instead.
 - With `--llm` it can only flag (`config.LLM_AUTHORITY = "flag"`), and nothing is gated on its
   confidence.
-- A deterministic guard (`transformer`'s sign check over `config.INFLOW_PRIMARIES`) drops any
+- A deterministic guard (`authority.sign_violation` over `config.INFLOW_PRIMARIES`) drops any
   money-in category suggested for an outgoing amount, from any source. The reverse is allowed
   on purpose: a refund keeps its merchant's spend category.
 - A suggestion that keeps the tier-1 category is not flagged

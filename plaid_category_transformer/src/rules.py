@@ -26,10 +26,10 @@ import tempfile
 from dataclasses import dataclass
 
 from .config import KEYWORD_RULES, POS_PREFIX_RULES, WEBSITE_RULES
+from .paths import SECRETS_DIR
 from .pfc_taxonomy import is_valid
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_MEMORY = os.path.join(_PROJECT_ROOT, ".secrets", "merchant_memory.json")
+DEFAULT_MEMORY = os.path.join(SECRETS_DIR, "merchant_memory.json")
 
 
 @dataclass

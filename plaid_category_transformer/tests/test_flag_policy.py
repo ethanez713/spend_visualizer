@@ -17,10 +17,10 @@ Both suppress only review FLAGS; mechanical 'auto' rules and LLM auto-applies ar
 """
 import pytest
 
-from src import transformer
+from src import authority
 from src.llm import _SYSTEM_PROMPT
 from src.rules import MerchantMemory
-from src.transformer import _sign_violation, transform
+from src.transformer import transform
 
 
 def _record(**over):
@@ -46,7 +46,7 @@ def _record(**over):
     ("not-a-number", "INCOME", False),  # non-numeric → can't judge
 ])
 def given_amount_and_primary_when_checked_then_sign_violation(amount, primary, expected):
-    assert _sign_violation(amount, primary) is expected
+    assert authority.sign_violation(amount, primary) is expected
 
 
 @pytest.mark.parametrize("primary,detailed", [
@@ -123,7 +123,7 @@ def given_intra_primary_lateral_when_llm_suggests_then_not_flagged(store_of, Fak
 
 def given_intra_primary_lateral_when_granularity_enabled_then_flagged(
         store_of, FakeLLM_cls, monkeypatch):
-    monkeypatch.setattr(transformer, "FLAG_INTRA_PRIMARY_LATERALS", True)
+    monkeypatch.setattr(authority, "FLAG_INTRA_PRIMARY_LATERALS", True)
     store = store_of(_record(amount=12.0, personal_finance_category={
         "primary": "FOOD_AND_DRINK", "detailed": "FOOD_AND_DRINK_RESTAURANT",
         "confidence_level": "LOW"}))

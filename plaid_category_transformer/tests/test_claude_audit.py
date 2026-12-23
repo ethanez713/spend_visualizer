@@ -22,7 +22,7 @@ from src.claude_audit import (
 from src.incremental import source_hash
 from src.rules import MerchantMemory
 from src.schema import COLUMNS
-from src.transformer import claude_apply_run, claude_export_run
+from src.sessions import claude_apply_run, claude_export_run
 
 
 def given_mixed_store_when_rows_for_claude_then_only_unreviewed_posted(store_of):

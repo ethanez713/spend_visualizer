@@ -9,7 +9,8 @@ import persister
 
 from src.incremental import SOURCE_HASH_FIELD, classify, source_hash
 from src.schema import FLAG_COLUMNS, NEW_COLUMNS
-from src.transformer import run, write_flags_file
+from src.outputs import write_flags_file
+from src.transformer import run
 
 
 def _prior(rec: dict, **extra) -> dict:

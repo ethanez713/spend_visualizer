@@ -31,5 +31,6 @@ def data_root() -> Path:
 
 
 DATA_ROOT = data_root()
+SECRETS_DIR = str(PROJECT_ROOT / ".secrets")
 # This component's slice of the data root (categorized store, worklist, manual edits).
 DATA_DIR = DATA_ROOT / "plaid_category_transformer" / "data"

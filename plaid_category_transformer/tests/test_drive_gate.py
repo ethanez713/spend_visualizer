@@ -14,7 +14,7 @@ import json
 import pytest
 
 import persister
-import src.transformer as tr
+from src import drive, sessions
 from src.manual import ManualIndex, apply_manual_edits, load_intents, resolve_intents
 
 
@@ -45,23 +45,23 @@ def _jsonl(store: dict) -> bytes:
 
 
 def _set_remote_store(store: dict) -> None:
-    FakeDriveSync.remote_by_name[tr.DRIVE_JSONL_NAME] = _jsonl(store)
+    FakeDriveSync.remote_by_name[drive.DRIVE_JSONL_NAME] = _jsonl(store)
 
 
 def given_remote_matches_prior_when_adopt_then_prior_unchanged(store_of):
     prior = store_of({"transaction_id": "t1"}, {"transaction_id": "t2"})
     _set_remote_store(prior)
 
-    assert tr.adopt_drive_head(prior) == prior
+    assert drive.adopt_drive_head(prior) == prior
 
-    assert FakeDriveSync.instances[0].file_name == tr.DRIVE_JSONL_NAME
+    assert FakeDriveSync.instances[0].file_name == drive.DRIVE_JSONL_NAME
 
 
 def given_no_remote_when_adopt_then_prior_unchanged(store_of):
     # Nothing pushed yet: pull() → None → first push is fine.
     prior = store_of({"transaction_id": "t1"})
 
-    assert tr.adopt_drive_head(prior) == prior
+    assert drive.adopt_drive_head(prior) == prior
 
 
 def given_pull_failure_when_adopt_then_stops(store_of, monkeypatch):
@@ -73,7 +73,7 @@ def given_pull_failure_when_adopt_then_stops(store_of, monkeypatch):
         lambda self: (_ for _ in ()).throw(persister.DrivePullError("remote unreadable")))
 
     with pytest.raises(SystemExit) as exc:
-        tr.adopt_drive_head(prior)
+        drive.adopt_drive_head(prior)
     assert "STOP" in str(exc.value)
 
 
@@ -86,7 +86,7 @@ def given_pull_failure_with_force_push_when_adopt_then_local_authoritative(
         FakeDriveSync, "pull",
         lambda self: (_ for _ in ()).throw(persister.DrivePullError("remote unreadable")))
 
-    assert tr.adopt_drive_head(prior, force_push=True) == prior
+    assert drive.adopt_drive_head(prior, force_push=True) == prior
 
     assert "authoritative" in capsys.readouterr().err
 
@@ -96,7 +96,7 @@ def given_local_ahead_with_new_rows_when_adopt_then_prior_unchanged(store_of):
     prior = store_of({"transaction_id": "t1"}, {"transaction_id": "t2"})
     _set_remote_store({"t1": prior["t1"]})
 
-    assert tr.adopt_drive_head(prior) == prior
+    assert drive.adopt_drive_head(prior) == prior
 
 
 def given_remote_unstamped_when_adopt_then_no_conflict_read(store_of):
@@ -105,7 +105,7 @@ def given_remote_unstamped_when_adopt_then_no_conflict_read(store_of):
     prior = store_of({"transaction_id": "t1", "txn_owner": "Alice"})
     _set_remote_store({"t1": {k: v for k, v in prior["t1"].items() if k != "txn_owner"}})
 
-    assert tr.adopt_drive_head(prior) == prior
+    assert drive.adopt_drive_head(prior) == prior
 
 
 def given_content_conflict_with_no_stamps_when_adopt_then_remote_value_taken(store_of):
@@ -115,7 +115,7 @@ def given_content_conflict_with_no_stamps_when_adopt_then_remote_value_taken(sto
     remote = {"t1": dict(prior["t1"], amount=2.0)}
     _set_remote_store(remote)
 
-    adopted = tr.adopt_drive_head(prior)
+    adopted = drive.adopt_drive_head(prior)
 
     assert adopted["t1"]["amount"] == 2.0
 
@@ -131,7 +131,7 @@ def given_local_audit_newer_when_adopt_then_local_work_kept(store_of):
                          category_audited_at="2026-06-01T10:00:00.000000+00:00")}
     _set_remote_store(remote)
 
-    adopted = tr.adopt_drive_head(prior)
+    adopted = drive.adopt_drive_head(prior)
 
     assert adopted["t1"]["amount"] == 1.0        # local (newer audit) survives
 
@@ -143,7 +143,7 @@ def given_remote_audit_newer_when_adopt_then_remote_work_taken(store_of):
                          category_audited_at="2026-06-02T10:00:00.000000+00:00")}
     _set_remote_store(remote)
 
-    adopted = tr.adopt_drive_head(prior)
+    adopted = drive.adopt_drive_head(prior)
 
     assert adopted["t1"]["amount"] == 2.0
 
@@ -156,7 +156,7 @@ def given_only_local_stamped_when_adopt_then_local_wins(store_of):
                      if k != "category_audited_at"}}
     _set_remote_store(remote)
 
-    adopted = tr.adopt_drive_head(prior)
+    adopted = drive.adopt_drive_head(prior)
 
     assert adopted["t1"]["amount"] == 1.0
 
@@ -172,7 +172,7 @@ def given_rows_equal_except_stamps_when_adopt_then_in_sync_local_kept(
                          category_audited_at="2026-06-01T10:00:00.000000+00:00")}
     _set_remote_store(remote)
 
-    adopted = tr.adopt_drive_head(prior, conflict_log=str(log))
+    adopted = drive.adopt_drive_head(prior, conflict_log=str(log))
 
     assert adopted == prior
     assert not log.exists()
@@ -188,7 +188,7 @@ def given_conflicts_when_adopt_then_both_versions_logged(store_of, tmp_path):
                          category_audited_at="2026-06-01T10:00:00.000000+00:00")}
     _set_remote_store(remote)
 
-    tr.adopt_drive_head(prior, conflict_log=str(log))
+    drive.adopt_drive_head(prior, conflict_log=str(log))
 
     entry = json.loads(log.read_text().splitlines()[0])
     assert entry["transaction_id"] == "t1"
@@ -204,7 +204,7 @@ def given_remote_only_rows_when_adopt_then_rows_taken(store_of):
     remote = store_of({"transaction_id": "t1"})
     _set_remote_store(remote)
 
-    adopted = tr.adopt_drive_head(prior)
+    adopted = drive.adopt_drive_head(prior)
 
     assert adopted == remote
 
@@ -216,7 +216,7 @@ def given_mixed_divergence_when_adopt_then_union_preserved(store_of):
               "remote_only": {"transaction_id": "remote_only"}}
     _set_remote_store(remote)
 
-    adopted = tr.adopt_drive_head(prior)
+    adopted = drive.adopt_drive_head(prior)
 
     assert set(adopted) == {"local_only", "both", "remote_only"}
     assert adopted["both"]["amount"] == 2.0          # conflict → remote
@@ -227,7 +227,7 @@ def given_divergence_with_force_push_when_adopt_then_prior_kept(store_of, capsys
     prior = store_of({"transaction_id": "t1", "amount": 1.0})
     _set_remote_store({"t1": dict(prior["t1"], amount=2.0)})
 
-    assert tr.adopt_drive_head(prior, force_push=True) == prior
+    assert drive.adopt_drive_head(prior, force_push=True) == prior
 
     assert "authoritative" in capsys.readouterr().err
 
@@ -252,7 +252,7 @@ def given_remote_intents_when_adopt_then_local_log_becomes_union(tmp_path, store
     _set_remote_edits([_intent("remote-1"), _intent("remote-2", "t2")])
     _set_remote_store(store_of({"transaction_id": "t1"}))
 
-    tr.adopt_drive_head(store_of({"transaction_id": "t1"}), edits_path=str(edits))
+    drive.adopt_drive_head(store_of({"transaction_id": "t1"}), edits_path=str(edits))
 
     ids = [e["id"] for e in load_intents(str(edits))]
     assert ids == ["remote-1", "remote-2", "local-1"]   # remote trunk, local rebased
@@ -265,7 +265,7 @@ def given_overlapping_logs_when_adopt_then_deduped_by_id(tmp_path, store_of):
     _set_remote_edits([_intent("shared")])
     _set_remote_store(store_of({"transaction_id": "t1"}))
 
-    tr.adopt_drive_head(store_of({"transaction_id": "t1"}), edits_path=str(edits))
+    drive.adopt_drive_head(store_of({"transaction_id": "t1"}), edits_path=str(edits))
 
     ids = [e["id"] for e in load_intents(str(edits))]
     assert ids == ["shared", "local-1"]
@@ -277,7 +277,7 @@ def given_no_remote_log_when_adopt_then_local_log_untouched(tmp_path, store_of):
     edits.write_text(original)
     _set_remote_store(store_of({"transaction_id": "t1"}))
 
-    tr.adopt_drive_head(store_of({"transaction_id": "t1"}), edits_path=str(edits))
+    drive.adopt_drive_head(store_of({"transaction_id": "t1"}), edits_path=str(edits))
 
     assert edits.read_text() == original
 
@@ -296,7 +296,7 @@ def given_edits_pull_failure_when_adopt_then_stops(tmp_path, store_of, monkeypat
     monkeypatch.setattr(FakeDriveSync, "pull", pull)
 
     with pytest.raises(SystemExit) as exc:
-        tr.adopt_drive_head(store_of({"transaction_id": "t1"}), edits_path=str(edits))
+        drive.adopt_drive_head(store_of({"transaction_id": "t1"}), edits_path=str(edits))
     assert "intent log" in str(exc.value)
 
 
@@ -313,7 +313,7 @@ def given_correction_made_on_other_machine_when_adopt_and_replay_then_not_revert
     edits = tmp_path / "manual_edits.jsonl"      # machine B's log: empty (stale)
     edits.write_text("")
 
-    adopted = tr.adopt_drive_head({}, edits_path=str(edits))
+    adopted = drive.adopt_drive_head({}, edits_path=str(edits))
     index = ManualIndex(resolve_intents(load_intents(str(edits))))
     summary = apply_manual_edits(adopted, index)
 
@@ -342,11 +342,10 @@ def review_world(tmp_path, monkeypatch, store_of):
 
     # The interactive session is stubbed: it "accepts" one row (mutating nothing we
     # assert on) so review_run takes its re-persist path.
-    import src.review as review_mod
-    monkeypatch.setattr(review_mod, "run_review",
+    monkeypatch.setattr(sessions, "run_review",
                         lambda store, memory: {"accepted": 1, "rejected": 0,
                                                "repicked": 0, "skipped": 0, "log": []})
-    monkeypatch.setattr(review_mod, "write_review_log", lambda path, entries: None)
+    monkeypatch.setattr(sessions, "write_review_log", lambda path, entries: None)
 
     paths = dict(out_jsonl=str(out_jsonl), out_csv=str(tmp_path / "c.csv"),
                  flags_csv=str(tmp_path / "f.csv"), memory_path=None)
@@ -354,15 +353,15 @@ def review_world(tmp_path, monkeypatch, store_of):
 
 
 def given_accepted_review_when_drive_on_then_outputs_pushed(review_world):
-    tr.review_run(**review_world, do_drive=True)
+    sessions.review_run(**review_world, do_drive=True)
 
-    assert FakePushDriveSync.pushes == [tr.DRIVE_JSONL_NAME,
+    assert FakePushDriveSync.pushes == [drive.DRIVE_JSONL_NAME,
                                         "transactions_categorized.csv",
                                         "flagged_for_review.csv"]
 
 
 def given_accepted_review_when_no_drive_then_nothing_pushed(review_world):
-    tr.review_run(**review_world, do_drive=False)
+    sessions.review_run(**review_world, do_drive=False)
 
     assert FakePushDriveSync.pushes == []
 
@@ -372,11 +371,11 @@ def given_remote_ahead_when_review_then_head_adopted_and_persisted(review_world)
     # adopts it (works the freshest store) and the re-persist keeps it.
     _set_remote_store({"ghost": {"transaction_id": "ghost"}})
 
-    tr.review_run(**review_world, do_drive=True)
+    sessions.review_run(**review_world, do_drive=True)
 
     saved = persister.load_jsonl(review_world["out_jsonl"])
     assert "ghost" in saved
-    assert tr.DRIVE_JSONL_NAME in FakePushDriveSync.pushes
+    assert drive.DRIVE_JSONL_NAME in FakePushDriveSync.pushes
 
 
 @pytest.fixture
@@ -390,21 +389,21 @@ def edit_world(review_world, monkeypatch, tmp_path):
                                               "action": "revoke", "revokes": "none", "source": "test"})
         return 1
 
-    monkeypatch.setattr(manual_mod, "run_edit_session", session)
+    monkeypatch.setattr(sessions, "run_edit_session", session)
     return dict(out_jsonl=review_world["out_jsonl"], out_csv=review_world["out_csv"],
                 flags_csv=review_world["flags_csv"], log_path=str(tmp_path / "log.jsonl"),
                 edits_path=str(edits))
 
 
 def given_an_edit_session_with_changes_when_drive_on_then_it_finishes_and_pushes(edit_world):
-    tr.edit_run(**edit_world, do_drive=True)
+    sessions.edit_run(**edit_world, do_drive=True)
 
-    assert FakePushDriveSync.pushes == ["manual_edits.jsonl", tr.DRIVE_JSONL_NAME,
+    assert FakePushDriveSync.pushes == ["manual_edits.jsonl", drive.DRIVE_JSONL_NAME,
                                         "transactions_categorized.csv", "flagged_for_review.csv"]
 
 
 def given_an_edit_session_when_no_drive_then_it_finishes_and_pushes_nothing(edit_world, capsys):
-    tr.edit_run(**edit_world, do_drive=False)
+    sessions.edit_run(**edit_world, do_drive=False)
 
     assert FakePushDriveSync.pushes == []
     assert "Replayed 0 intent(s)" in capsys.readouterr().out
@@ -414,6 +413,6 @@ def given_only_the_head_knows_claude_looked_when_adopted_then_the_stamp_is_kept(
     stamp = "2026-02-01T00:00:00+00:00"
     _set_remote_store(store_of({"claude_audited_at": stamp}))
 
-    adopted = tr.adopt_drive_head(store_of({}))
+    adopted = drive.adopt_drive_head(store_of({}))
 
     assert adopted["txn_1"]["claude_audited_at"] == stamp

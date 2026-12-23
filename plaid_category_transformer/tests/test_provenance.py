@@ -1,8 +1,8 @@
-"""Provenance writing (set_provenance) and stage attribution (_decide)."""
+"""Provenance writing (set_provenance) and stage attribution (authority.decide)."""
 from src.llm import CategoryDecision
 from src.rules import RuleHit
 from src.schema import CORRECTED_CONFIDENCE, NEW_COLUMNS, ensure_new_columns, set_provenance
-from src.transformer import _decide
+from src.authority import decide
 
 
 def given_a_change_when_provenance_set_then_originals_saved_and_value_overwritten(make_record):
@@ -107,7 +107,7 @@ def _flag(primary, detailed, name="keyword:x"):
 def given_llm_differs_on_untrusted_row_when_flag_authority_then_flagged_not_applied():
     rec = _rec()
     dec = _decision("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", reason="coffee shop")
-    d = _decide(rec, None, dec)  # default authority "flag"
+    d = decide(rec, None, dec)  # default authority "flag"
     assert d.action == "flag"
     assert (d.primary, d.detailed, d.source) == ("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", "llm")
     assert d.reason == "coffee shop"
@@ -116,7 +116,7 @@ def given_llm_differs_on_untrusted_row_when_flag_authority_then_flagged_not_appl
 def given_llm_high_on_untrusted_row_when_apply_when_high_then_applied():
     rec = _rec()
     dec = _decision("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", conf="HIGH")
-    d = _decide(rec, None, dec, authority="apply_when_high")
+    d = decide(rec, None, dec, authority="apply_when_high")
     assert d.action == "apply"
     assert d.source == "llm"
 
@@ -124,7 +124,7 @@ def given_llm_high_on_untrusted_row_when_apply_when_high_then_applied():
 def given_llm_medium_on_untrusted_row_when_apply_when_high_then_flagged():
     rec = _rec()
     dec = _decision("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", conf="MEDIUM")
-    d = _decide(rec, None, dec, authority="apply_when_high")
+    d = decide(rec, None, dec, authority="apply_when_high")
     assert d.action == "flag"
 
 
@@ -132,14 +132,14 @@ def given_llm_high_on_trusted_row_when_apply_when_high_then_only_flagged():
     # Trusted Plaid labels are never auto-changed by the LLM, even at HIGH confidence.
     rec = _rec(conf="VERY_HIGH")
     dec = _decision("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", conf="HIGH")
-    d = _decide(rec, None, dec, authority="apply_when_high")
+    d = decide(rec, None, dec, authority="apply_when_high")
     assert d.action == "flag"
 
 
 def given_mechanical_auto_rule_when_decided_then_applied_in_place():
     rec = _rec()
     mech = _auto("TRAVEL", "TRAVEL_FLIGHTS", "pos:cot*flt")
-    d = _decide(rec, mech, None)
+    d = decide(rec, mech, None)
     assert d.action == "apply"
     assert (d.primary, d.detailed, d.source) == ("TRAVEL", "TRAVEL_FLIGHTS", "mechanical")
 
@@ -147,14 +147,14 @@ def given_mechanical_auto_rule_when_decided_then_applied_in_place():
 def given_mechanical_auto_rule_on_trusted_row_when_decided_then_still_applied():
     rec = _rec(conf="VERY_HIGH")
     mech = _auto("TRAVEL", "TRAVEL_FLIGHTS", "pos:cot*flt")
-    d = _decide(rec, mech, None)
+    d = decide(rec, mech, None)
     assert d.action == "apply"
 
 
 def given_mechanical_flag_rule_without_llm_when_decided_then_flagged():
     rec = _rec()
     mech = _flag("FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "pos:tst")
-    d = _decide(rec, mech, None)
+    d = decide(rec, mech, None)
     assert d.action == "flag"
     assert d.source == "mechanical"
 
@@ -165,10 +165,10 @@ def given_llm_concurs_with_current_when_loose_rule_disagrees_then_no_flag():
     rec = _rec()
     mech = _flag("FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "keyword:x")
     dec = _decision("GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_OTHER_GENERAL_MERCHANDISE")
-    d = _decide(rec, mech, dec)
+    d = decide(rec, mech, dec)
     assert d.action == "none"
 
 
 def given_no_llm_and_no_mechanical_when_decided_then_none():
-    d = _decide(_rec(), None, None)
+    d = decide(_rec(), None, None)
     assert d.action == "none"

@@ -23,12 +23,12 @@ import sys
 from datetime import datetime
 from typing import Any
 
+from .paths import SECRETS_DIR
 from .pfc_taxonomy import DETAILED, PRIMARY, is_valid
 from .rules import MerchantMemory
 from .schema import clear_review_flag, set_provenance
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_REVIEW_LOG = os.path.join(_PROJECT_ROOT, ".secrets", "review_log.jsonl")
+DEFAULT_REVIEW_LOG = os.path.join(SECRETS_DIR, "review_log.jsonl")
 
 
 def flagged_rows(store: dict[str, dict]) -> list[tuple[str, dict]]:

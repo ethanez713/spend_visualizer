@@ -6,7 +6,8 @@ import persister
 
 from src.rules import MerchantMemory
 from src.schema import BASE_COLUMNS, COLUMNS, NEW_COLUMNS, row_fn
-from src.transformer import load_input, transform, write_category_log
+from src.outputs import write_category_log
+from src.transformer import load_input, transform
 
 
 def given_trusted_row_when_llm_disagrees_then_flagged_never_auto_changed(store_of, FakeLLM_cls):
@@ -210,7 +211,7 @@ def given_changes_when_logged_then_jsonl_appended_owner_only(tmp_path):
 
 
 def given_no_llm_flags_when_resolved_then_off_by_config_default():
-    from src.transformer import _resolve_llm_mode
+    from src.cli import _resolve_llm_mode
     # default_on=False (the shipped config) → a bare run skips the LLM, stamps final.
     assert _resolve_llm_mode(llm=False, no_llm=False, llm_defer=False, default_on=False) \
         == (True, False)
@@ -220,7 +221,7 @@ def given_no_llm_flags_when_resolved_then_off_by_config_default():
 
 
 def given_explicit_flags_when_resolved_then_flag_wins_over_default():
-    from src.transformer import _resolve_llm_mode
+    from src.cli import _resolve_llm_mode
     assert _resolve_llm_mode(llm=True, no_llm=False, llm_defer=False, default_on=False) \
         == (False, False)                                   # --llm forces ON
     assert _resolve_llm_mode(llm=False, no_llm=True, llm_defer=False, default_on=True) \

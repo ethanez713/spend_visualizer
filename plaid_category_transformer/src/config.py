@@ -52,7 +52,7 @@ TRUSTED_CONFIDENCE_LEVELS = {"HIGH", "VERY_HIGH"}
 # refund, deposit, paycheck, transfer in). These INFLOW primaries are money-in ONLY, so a
 # positive-amount suggestion into one is sign-impossible. qwen2.5:7b made this exact error
 # repeatedly — it tried to label outgoing brokerage BUY purchases INCOME_WAGES with the
-# reason "positive amount, indicating income." transformer._sign_violation drops such LLM
+# reason "positive amount, indicating income." authority.sign_violation drops such LLM
 # suggestions before they reach the review worklist (a deterministic guard survives prompt
 # drift and model swaps; the prompt's AMOUNT SIGN rule improves the model's *correct*
 # suggestions too — belt and suspenders).
@@ -70,7 +70,7 @@ INFLOW_PRIMARIES = {"INCOME", "TRANSFER_IN"}
 # flags (demoting coffee/fast-food chains and a grocery co-op to "restaurant" on a bare
 # merchant hunch). By default these intra-primary laterals are NOT flagged. Set True only if you
 # care about tier-2 (detailed-level) granularity. Mechanical 'auto' rules and LLM
-# auto-applies are unaffected — only review FLAGS are suppressed (see transformer._decide).
+# auto-applies are unaffected — only review FLAGS are suppressed (see authority.decide).
 FLAG_INTRA_PRIMARY_LATERALS = False
 
 
