@@ -6,13 +6,14 @@ The everyday loop, every command, and running it as a service. First-time setup 
 ## Everyday workflow
 
 The end-to-end loop, in order. Steps are independent — run only what you need. Each
-component runs under its **own** venv (build them once — see "Full setup"). The local LLM
+component runs under its **own** venv (build them once — see [SETUP.md](SETUP.md)). The local LLM
 is **off by default**, so categorization is purely deterministic rules unless you pass
 `--llm`. (The raw Plaid store is INPUT only — no categorizer step ever writes it.)
 
-**1 · Refresh data** — fetch new transactions → deterministic categorize → push to Drive:
+**1 · Refresh data** — fetch new transactions → deterministic categorize → push to Drive
+and to the data repo's git remote:
 ```bash
-cd finance_pipeline && ./run.py --no-ui          # add --push-data to also git-push the data repo; --no-drive to stay local
+cd finance_pipeline && ./run.py --no-ui          # --no-push-data skips the git push; --no-drive keeps it off Google
 ```
 
 **2 · Audit with Claude** — in a Claude Code session at the repo, review records and flag
@@ -44,7 +45,7 @@ cd spend_analyzer && ./venv/bin/streamlit run app.py   # binds 127.0.0.1:8501
 ## Command reference
 
 All paths are relative to the repo root; every component runs under its **own
-venv** (build them once — see "Full setup" below). Each component's README has
+venv** (build them once — see [SETUP.md](SETUP.md)). Each component's README has
 the full flag list.
 
 ### The pipeline (one command, end to end)
@@ -52,11 +53,10 @@ the full flag list.
 | Task | Command |
 |---|---|
 | Full run: fetch → deterministic categorize → open the UI | `cd finance_pipeline && ./run.py` |
-| Data steps only, no UI (refresh + push to Drive) | `./run.py --no-ui` |
-| …also git-push the data-root repo to its remote | `./run.py --no-ui --push-data` |
-| Fully offline (no Drive pull/push) | `./run.py --no-drive` |
+| Data steps only, no UI (refresh + push to Drive and the data repo) | `./run.py --no-ui` |
+| Fetch, but upload nothing | `./run.py --no-drive --no-push-data` |
 | Opt IN to the local LLM reviewer (off by default; needs Ollama) | `./run.py --llm` |
-| …plus the incremental Google-Sheet export + extra tabs (optional converter) | `./run.py --sheet` |
+| Skip the Google-Sheet export and sync (on by default with a converter) | `./run.py --no-sheet --no-sheet-sync` |
 
 ### Transactions (Plaid collector)
 
@@ -64,7 +64,7 @@ the full flag list.
 |---|---|
 | Link a new bank (one Flask session per user) | `cd transactions && ./venv/bin/python app.py --user <name>` |
 | Fetch/sync only (incremental + Drive persist) | `cd transactions && ./venv/bin/python fetch_transactions.py` |
-| Same, fully offline | `./venv/bin/python fetch_transactions.py --no-drive` |
+| Same, without Drive | `./venv/bin/python fetch_transactions.py --no-drive` |
 | A bank's consent expired | read [When a bank's consent expires](../transactions/README.md#when-a-banks-consent-expires) first: linking it again duplicates its history |
 
 ### Categorization (rules + LLM auditor)
@@ -88,12 +88,12 @@ the full flag list.
 
 ### Run it as a service (server)
 
-Bring-up is the ordered runbook: [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md). Day-to-day:
+Bring-up is the ordered runbook: [`deploy/RUNBOOK.md`](../deploy/RUNBOOK.md). Day-to-day:
 
 | Task | Command |
 |---|---|
 | Install + enable UI service & daily timer | `./deploy/install.sh` (on the server, after RUNBOOK §§1–7) |
-| What the timer runs each morning | `deploy/bin/finance-daily.sh` → `run.py --no-ui --no-llm --push-data` |
+| What the timer runs each morning | `deploy/bin/finance-daily.sh` → `run.py --no-ui --no-llm --push-data --no-sheet --no-sheet-sync` |
 | Open the UI | `https://<server>.<tailnet>.ts.net` (tailscale serve → loopback 8501) |
 | Did last night's run work? | `journalctl --user -u finance-daily -n 50` |
 | Pause / resume the schedule | `systemctl --user stop finance-daily.timer` / `start` |

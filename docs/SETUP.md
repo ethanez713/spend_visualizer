@@ -41,6 +41,7 @@ git clone <this repo> spend_visualizer && cd spend_visualizer
 (cd plaid_category_transformer && python3 -m venv .venv && ./.venv/bin/pip install --require-hashes -r requirements.lock.txt && ./.venv/bin/pip install --no-deps -e ../persister)
 (cd spend_analyzer && python3 -m venv venv && ./venv/bin/pip install --require-hashes -r requirements.lock.txt)
 (cd finance_pipeline && python3 -m venv venv && ./venv/bin/pip install --require-hashes -r requirements.lock.txt)
+(cd deploy && python3 -m venv .venv && ./.venv/bin/pip install --require-hashes -r requirements.lock.txt)   # tests only
 ```
 
 After a deliberate pin bump in a component's `requirements*.txt`, regenerate its lock:
@@ -80,7 +81,7 @@ sandbox first").
 ### 2. Google Drive sync (optional but recommended)
 
 Gives the two durable stores an off-machine, append-only revision history. Skip it
-entirely by always running with `--no-drive`.
+by always running with `--no-drive`.
 
 1. <https://console.cloud.google.com> → create a project → *Enable APIs* → **Google
    Drive API**.
@@ -106,7 +107,7 @@ initial sync pulls the full 24 months of history.
 ### 4. First run
 
 ```bash
-cd finance_pipeline && ./run.py        # or --no-drive / --no-llm to start simpler
+cd finance_pipeline && ./run.py        # --no-drive if you skipped step 2
 ```
 
 Then map accounts to friendly names in `<data root>/spend_analyzer/config/accounts.yaml`
@@ -114,8 +115,8 @@ Then map accounts to friendly names in `<data root>/spend_analyzer/config/accoun
 `person` is pre-seeded from the owner stamps) and optionally set budget goals in
 `<data root>/spend_analyzer/config/budget.yaml`.
 
-For the LLM review stage, install [Ollama](https://ollama.com) and `ollama pull
-qwen2.5:7b`; without it the pipeline still runs (mechanical rules only, warning printed).
+The local LLM review stage is off by default. To try it, install
+[Ollama](https://ollama.com), `ollama pull qwen2.5:7b`, and pass `--llm`.
 
 ## Tests
 
