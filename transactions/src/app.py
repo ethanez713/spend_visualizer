@@ -21,7 +21,8 @@ from plaid.model.products import Products
 from .plaid_client import BASE_DIR, add_token, get_client, load_tokens, validate_owner
 
 app = Flask(__name__)
-client = get_client()
+# Refuses a foreign Host header, which is what a DNS-rebinding page would send.
+app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
 
 
 @app.route("/")
@@ -47,7 +48,7 @@ def create_link_token():
         # value is fixed at Item creation — it cannot be changed later.
         transactions=LinkTokenTransactions(days_requested=730),
     )
-    resp = client.link_token_create(req)
+    resp = get_client().link_token_create(req)
     return jsonify({"link_token": resp["link_token"]})
 
 
@@ -58,6 +59,7 @@ def exchange():
     if not public_token:
         return jsonify({"error": "missing public_token"}), 400
 
+    client = get_client()
     try:
         exch = client.item_public_token_exchange(
             ItemPublicTokenExchangeRequest(public_token=public_token)
@@ -97,6 +99,7 @@ def main(argv=None):
     new_note = "" if owner in known or not known else "  (NEW user — check for typos!)"
     print(f"Linking banks for user: {owner}{new_note}")
 
+    get_client()  # stop here, not in the browser, when the credentials are missing
     app.config["OWNER"] = owner
     # Local tool; bind to localhost only.
     app.run(host="127.0.0.1", port=5000, debug=False)
