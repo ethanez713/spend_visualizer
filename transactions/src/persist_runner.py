@@ -52,7 +52,8 @@ def run_persist(*, do_drive: bool = True, allow_refetch: bool = True,
       5. dedupe_supersede drops settled pendings.
       6. Write the durable JSONL store + derived CSV under data_dir.
       7. If do_drive: push new Drive revisions of both (prints an egress notice first).
-         Always append a reconcile-log line.
+         Always append a reconcile-log line. A failed push then exits non-zero, so a
+         backup that stopped working can't hide behind green runs.
     """
     jsonl_path = f"{data_dir}/{_JSONL_NAME}"
     csv_path = f"{data_dir}/{_CSV_NAME}"
@@ -135,10 +136,18 @@ def run_persist(*, do_drive: bool = True, allow_refetch: bool = True,
     print(f"  persist: wrote {len(merged)} records → {jsonl_path} (+ .csv)")
 
     # 7. Drive sync (opt-out via --no-drive) + audit log.
+    failed_pushes = []
     if do_drive:
         print("  persist: uploading transactions store to Google Drive (data leaving machine)…",
               file=sys.stderr)
-        drive.push(jsonl_path, mime="application/x-ndjson")
-        persister.DriveSync(_CSV_NAME, folder_name=_DRIVE_FOLDER,
-                            secrets_dir=str(SECRETS_DIR)).push(csv_path, mime="text/csv")
+        csv_drive = persister.DriveSync(_CSV_NAME, folder_name=_DRIVE_FOLDER,
+                                        secrets_dir=str(SECRETS_DIR))
+        if not drive.push(jsonl_path, mime="application/x-ndjson"):
+            failed_pushes.append(_JSONL_NAME)
+        if not csv_drive.push(csv_path, mime="text/csv"):
+            failed_pushes.append(_CSV_NAME)
     persister.log_reconcile(_RECONCILE_LOG, report, source="transactions")
+    if failed_pushes:
+        raise SystemExit(
+            f"  persist: STOP — the Drive upload of {', '.join(failed_pushes)} failed (reason "
+            "above). The local stores are saved; the next Drive-enabled run uploads them.")

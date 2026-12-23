@@ -20,6 +20,7 @@ class FakeDriveSync:
     remote_bytes = None          # JSONL bytes that pull() returns (the remote store)
     order = None                 # shared list capturing call order across instances
     instances = None             # all constructed instances
+    failing_pushes = frozenset()
 
     def __init__(self, file_name, folder_name="transactions_archive", secrets_dir=None):
         self.file_name = file_name
@@ -34,6 +35,8 @@ class FakeDriveSync:
         return FakeDriveSync.remote_bytes
 
     def push(self, local_path, mime="application/x-ndjson"):
+        if self.file_name in FakeDriveSync.failing_pushes:
+            return None
         self.pushes.append((local_path, mime))
         FakeDriveSync.order.append(f"push:{self.file_name}")
         return f"https://drive.example/{self.file_name}"
@@ -55,6 +58,7 @@ def harness(tmp_path, monkeypatch):
     FakeDriveSync.instances = []
     FakeDriveSync.order = order
     FakeDriveSync.remote_bytes = None
+    FakeDriveSync.failing_pushes = frozenset()
 
     monkeypatch.setattr(persister, "DriveSync", FakeDriveSync)
     monkeypatch.setattr(pr, "get_client", lambda: object())
@@ -227,3 +231,18 @@ def given_date_moved_back_locally_when_conflict_repaired_then_window_covers_both
 
     ((start, _end),) = refetch_calls
     assert start == "2026-01-02"
+
+
+@pytest.mark.parametrize("failing", ["transactions.jsonl", "transactions.csv"])
+def given_drive_push_fails_when_run_persist_then_saved_locally_and_exits_nonzero(
+        harness, monkeypatch, failing):
+    tmp_path, _order, _ = harness
+    _set_local(monkeypatch, {"t1": _rec("t1")})
+    FakeDriveSync.failing_pushes = {failing}
+
+    with pytest.raises(SystemExit) as exc:
+        pr.run_persist(data_dir=str(tmp_path))
+
+    assert failing in str(exc.value)
+    assert set(_read_jsonl(tmp_path / "transactions.jsonl")) == {"t1"}
+    assert os.path.exists(pr._RECONCILE_LOG)
