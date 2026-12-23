@@ -8,6 +8,7 @@ ritual skips them. All offline — no Drive, no network.
 import json
 
 import persister
+import pytest
 
 from src.claude_audit import (
     CLAUDE_SOURCE,
@@ -89,8 +90,7 @@ def given_ok_verdict_when_applied_then_only_stamped_no_flag(store_of):
     store = store_of({"transaction_id": "a"})
     summary = apply_verdicts(store, [{"transaction_id": "a", "verdict": "ok"}])
     rec = store["a"]
-    assert summary == {"flagged": 0, "ok": 1, "invalid": [], "unknown": [],
-                       "log": [{"transaction_id": "a", "verdict": "ok"}]}
+    assert summary == {"flagged": 0, "ok": 1, "invalid": [], "unknown": []}
     assert rec["claude_audited_at"] and rec["category_review_flag"] == ""
 
 
@@ -134,7 +134,31 @@ def given_verdicts_file_when_loaded_then_blank_lines_tolerated(tmp_path):
     p = tmp_path / "v.jsonl"
     p.write_text('{"transaction_id": "a", "verdict": "ok"}\n\n'
                  '{"transaction_id": "b", "verdict": "flag"}\n')
-    assert [v["transaction_id"] for v in load_verdicts(str(p))] == ["a", "b"]
+    verdicts, bad_lines = load_verdicts(str(p))
+    assert [v["transaction_id"] for v in verdicts] == ["a", "b"] and bad_lines == 0
+
+
+def given_unreadable_lines_when_loaded_then_the_rest_are_kept_and_they_are_counted(tmp_path):
+    path = tmp_path / "verdicts.jsonl"
+    path.write_text('{"transaction_id": "a", "verdict": "ok"}\n{"transaction_id": "b", \n[1]\n')
+
+    verdicts, bad_lines = load_verdicts(str(path))
+
+    assert [v["transaction_id"] for v in verdicts] == ["a"] and bad_lines == 2
+
+
+@pytest.mark.parametrize("verdict", [
+    {"verdict": "flagged"}, {"verdict": None}, {},
+    {"verdict": "flag", "primary": ["TRAVEL"], "detailed": "TRAVEL_FLIGHTS"},
+])
+def given_verdict_that_is_neither_ok_nor_a_usable_flag_when_applied_then_left_for_retry(
+        store_of, verdict):
+    store = store_of({"transaction_id": "a"})
+
+    summary = apply_verdicts(store, [{"transaction_id": "a", **verdict}])
+
+    assert summary["invalid"] == ["a"] and summary["ok"] == 0
+    assert not store["a"].get("claude_audited_at")
 
 
 def given_store_and_verdicts_when_apply_run_then_persisted_with_flag(tmp_path, store_of):
@@ -156,6 +180,7 @@ def given_store_and_verdicts_when_apply_run_then_persisted_with_flag(tmp_path, s
     reloaded = persister.load_jsonl(str(out_jsonl))
     assert reloaded["a"]["category_review_source"] == CLAUDE_SOURCE
     assert reloaded["a"]["claude_audited_at"]
+    assert not verdicts.exists()    # applied twice, it would re-raise rejected flags
     # the new column rides the CSV schema too
     header = (tmp_path / "cat.csv").read_text().splitlines()[0].split(",")
     assert header == COLUMNS and "claude_audited_at" in header

@@ -816,7 +816,8 @@ def claude_apply_run(*, out_jsonl: str, out_csv: str, flags_csv: str, verdicts_p
         store = adopt_drive_head(store, edits_path=edits_path, force_push=force_push,
                                  conflict_log=_conflict_log_path(out_jsonl))
 
-    summary = apply_verdicts(store, load_verdicts(verdicts_path))
+    verdicts, bad_lines = load_verdicts(verdicts_path)
+    summary = apply_verdicts(store, verdicts)
     n_reviewed = summary["flagged"] + summary["ok"]
     if n_reviewed:
         persister.save_jsonl(out_jsonl, store)
@@ -825,16 +826,20 @@ def claude_apply_run(*, out_jsonl: str, out_csv: str, flags_csv: str, verdicts_p
         print(f"  Claude audit: reviewed {n_reviewed} row(s) — flagged {summary['flagged']} "
               f"new, cleared {summary['ok']} as ok. {n_flagged} row(s) now pending review "
               f"(adjudicate with --review).")
-        if do_drive:
-            _drive_push_outputs(out_jsonl, out_csv, flags_csv, edits_path)
+        # Applied again, these would re-raise flags a person has since rejected.
+        os.replace(verdicts_path, f"{verdicts_path}.applied")
     else:
         print("  Claude audit: no recognised verdicts — store left untouched.")
+    if bad_lines:
+        print(f"  ⚠ {bad_lines} line(s) of {verdicts_path} were not a JSON object; skipped.")
     if summary["invalid"]:
-        print(f"  ⚠ {len(summary['invalid'])} verdict(s) had an unknown primary and were "
-              f"skipped: {', '.join(str(t) for t in summary['invalid'][:5])}")
+        print(f"  ⚠ {len(summary['invalid'])} verdict(s) were neither ok nor a flag with a "
+              f"known category; skipped: {', '.join(str(t) for t in summary['invalid'][:5])}")
     if summary["unknown"]:
         print(f"  ⚠ {len(summary['unknown'])} verdict(s) referenced rows not in the store: "
               f"{', '.join(str(t) for t in summary['unknown'][:5])}")
+    if n_reviewed and do_drive:
+        _drive_push_outputs(out_jsonl, out_csv, flags_csv, edits_path)
 
 
 def _resolve_llm_mode(*, llm: bool, no_llm: bool, llm_defer: bool,

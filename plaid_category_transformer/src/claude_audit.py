@@ -77,15 +77,32 @@ def export_queue(store: dict[str, dict], path: str, *, full: bool = False) -> in
     return len(rows)
 
 
-def load_verdicts(path: str) -> list[dict]:
-    """Parse a Claude verdicts JSONL file (blank lines tolerated)."""
-    out = []
+def load_verdicts(path: str) -> tuple[list[dict], int]:
+    """The verdicts in a JSONL file, and how many lines could not be read as one."""
+    verdicts, bad_lines = [], 0
     with open(path, encoding="utf-8") as f:
         for line in f:
-            line = line.strip()
-            if line:
-                out.append(json.loads(line))
-    return out
+            if not line.strip():
+                continue
+            try:
+                verdict = json.loads(line)
+            except ValueError:
+                verdict = None
+            if isinstance(verdict, dict):
+                verdicts.append(verdict)
+            else:
+                bad_lines += 1
+    return verdicts, bad_lines
+
+
+def _suggested_category(verdict: dict) -> tuple[str, str] | None:
+    """The flag's category, a wrong detailed under a real primary snapped to that primary's
+    OTHER bucket (as the LLM path does). None when the primary is unknown."""
+    primary, detailed = str(verdict.get("primary") or ""), str(verdict.get("detailed") or "")
+    if is_valid(primary, detailed):
+        return primary, detailed
+    other = primary_other(primary)
+    return (primary, other) if other else None
 
 
 def apply_verdicts(store: dict[str, dict], verdicts: list[dict]) -> dict:
@@ -93,47 +110,28 @@ def apply_verdicts(store: dict[str, dict], verdicts: list[dict]) -> dict:
 
     Each verdict is ``{"transaction_id", "verdict": "flag"|"ok", ["primary","detailed",
     "reason"]}``. A ``flag`` raises an ordinary review flag (``source="claude"``) the human
-    adjudicates later; an ``ok`` just records that Claude looked. Every recognised row is
-    stamped ``claude_audited_at`` so the next ritual skips it.
-
-    A flag whose ``(primary, detailed)`` is not a valid taxonomy pair is salvaged by snapping
-    a valid primary to its OTHER bucket (mirrors the LLM path); an unknown primary is left
-    UNSTAMPED in ``invalid`` so it can be corrected and retried. A verdict for a row not in
-    the store is reported in ``unknown`` (also unstamped).
+    adjudicates later; an ``ok`` just records that Claude looked. Both stamp the row
+    ``claude_audited_at`` so the next ritual skips it. Anything else (another verdict word, a
+    flag whose primary is not in the taxonomy) lands in ``invalid``, and a row not in the
+    store in ``unknown``, unstamped so that they can be corrected and retried.
     """
-    summary: dict[str, Any] = {"flagged": 0, "ok": 0, "invalid": [], "unknown": [], "log": []}
+    summary: dict[str, Any] = {"flagged": 0, "ok": 0, "invalid": [], "unknown": []}
     for v in verdicts:
         tid = v.get("transaction_id")
-        rec = store.get(tid) if tid is not None else None
+        rec = store.get(tid) if isinstance(tid, str) else None
         if rec is None:
             summary["unknown"].append(tid)
             continue
-        verdict = str(v.get("verdict") or "").lower()
-
-        if verdict == "flag":
-            primary, detailed = v.get("primary") or "", v.get("detailed") or ""
-            if not is_valid(primary, detailed):
-                other = primary_other(primary)
-                if other is None:            # unknown primary → leave it for correction
-                    summary["invalid"].append(tid)
-                    continue
-                detailed = other
-            ensure_new_columns(rec)
-            # set_review_flag returns False when the suggestion equals the current
-            # category — that's not a disagreement, so it's really an "ok", not a flag.
-            if set_review_flag(rec, primary, detailed, v.get("reason") or "",
-                               "", CLAUDE_SOURCE):
-                summary["flagged"] += 1
-                summary["log"].append({"transaction_id": tid, "verdict": "flag",
-                                       "primary": primary, "detailed": detailed})
-            else:
-                summary["ok"] += 1
-                summary["log"].append({"transaction_id": tid, "verdict": "ok"})
-        else:                                # "ok" / "skip" / anything else → just reviewed
-            ensure_new_columns(rec)
-            summary["ok"] += 1
-            summary["log"].append({"transaction_id": tid, "verdict": "ok"})
-
+        verdict = str(v.get("verdict") or "").strip().lower()
+        category = _suggested_category(v) if verdict == "flag" else None
+        if verdict not in ("flag", "ok") or (verdict == "flag" and category is None):
+            summary["invalid"].append(tid)
+            continue
+        ensure_new_columns(rec)
+        # A suggestion equal to the current category is no disagreement, so it raises no flag.
+        flagged = category is not None and set_review_flag(
+            rec, *category, str(v.get("reason") or ""), "", CLAUDE_SOURCE)
+        summary["flagged" if flagged else "ok"] += 1
         stamp_claude_audited(rec)
     return summary
 
