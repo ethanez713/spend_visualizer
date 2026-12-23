@@ -28,8 +28,8 @@ from budget_table import known_categories
 from config_io import Budget
 from cube import Cube, GroupingSpec, CATEGORY_LEVELS, CATEGORY_LEVEL_BY_NAME
 import theme
-from periods import averaging_months, month_span, month_start, previous_period
-from viz import humanize_atom, money, plural, rows_key, sanitize_for_csv, style_table, table_height
+from periods import averaging_months, covered_from, month_span, previous_period
+from viz import humanize_atom, md_text, money, money_md, net_amount, plural, rows_key, sanitize_for_csv, style_table, table_height
 from views._budget_edit import bulk_panel
 from views._widgets import correction_form, hide_button, transaction_detail
 
@@ -38,8 +38,10 @@ _LEVEL_LABELS = {
     "atom": "Atom", "merchant": "Merchant",
 }
 ROOT_KEY = "wheel_root"
+_CHARTS = ["Wheel", "Treemap"]
 PERIOD_KEY = "_spend_period"
 BUDGET_KEY = "_spend_budget"
+LEVEL_KEY = "_spend_level_value"
 _SORTS = {"Newest": ("date_resolved", False), "Oldest": ("date_resolved", True),
           "Largest": ("abs_amount", False), "Smallest": ("abs_amount", True)}
 _EXPORT_COLS = ["date_resolved", "name", "merchant", "tier1", "tier2", "atom", "flow",
@@ -84,6 +86,7 @@ def _apply_pending_nav() -> None:
     st.session_state["txn_cats"] = []
     st.session_state["txn_min"] = 0.0
     st.session_state[BUDGET_KEY] = nav["filters"].get("budget_cat")
+    st.session_state[LEVEL_KEY] = nav["filters"].get("level")
     st.session_state[PERIOD_KEY] = nav["period"]
 
 
@@ -139,6 +142,9 @@ def _list_controls(cube: Cube, spec: GroupingSpec) -> tuple[pd.DataFrame, dict]:
     out = search(rows, text) if text else rows
     if budget_cat:
         out = out[out["budget_cat"] == budget_cat]
+    level = st.session_state.get(LEVEL_KEY)
+    if level:
+        out = out[out[level[0]] == level[1]]
     if cats:
         out = out[out["tier1"].isin(cats)]
     if min_amount:
@@ -146,7 +152,7 @@ def _list_controls(cube: Cube, spec: GroupingSpec) -> tuple[pd.DataFrame, dict]:
     if pending_only:
         out = out[out["review_pending"].fillna(False).astype(bool)]
     return out, {"text": text, "cats": cats, "min_amount": min_amount, "sort": sort,
-                 "transfers_only": transfers_only, "budget_cat": budget_cat}
+                 "transfers_only": transfers_only, "budget_cat": budget_cat, "level": level}
 
 
 def _kpis(cube: Cube, spec: GroupingSpec) -> None:
@@ -183,6 +189,16 @@ def _table_section(cube: Cube, spec: GroupingSpec, earliest: date) -> None:
 
 def _clear_filter(key: str, empty) -> None:
     st.session_state[key] = empty
+    if key == ROOT_KEY:
+        _forget_clicks()
+
+
+def _forget_clicks() -> None:
+    """The chart component repeats its last click on every rerun and cannot be told to drop
+    it. A new key remounts it, so the slice that was zoomed into can be clicked again."""
+    st.session_state["_hier_mount"] = st.session_state.get("_hier_mount", 0) + 1
+    for kind in _CHARTS:
+        st.session_state.pop(f"pe_proc_{kind}", None)
 
 
 def _showing(root: list, narrowing: dict) -> None:
@@ -193,6 +209,8 @@ def _showing(root: list, narrowing: dict) -> None:
         chips.append((f"Period: {period[2]}", PERIOD_KEY, None))
     if narrowing["budget_cat"]:
         chips.append((f"Budget: {narrowing['budget_cat']}", BUDGET_KEY, None))
+    if narrowing["level"]:
+        chips.append((_disp(*narrowing["level"]), LEVEL_KEY, None))
     if root:
         chips.append((" › ".join(_disp(CATEGORY_LEVELS[i], v) for i, v in enumerate(root)), ROOT_KEY, []))
     if narrowing["text"]:
@@ -223,7 +241,7 @@ def _transaction_list(cube: Cube, budget: Budget, rows: pd.DataFrame, root: list
     transaction_detail(out, title=crumb, key=f"list_{'_'.join(map(str, root))}", sort=col,
                        ascending=ascending, max_rows=40)
     if (root or narrowing["text"] or narrowing["cats"] or narrowing["min_amount"]
-            or narrowing["transfers_only"] or narrowing["budget_cat"]):
+            or narrowing["transfers_only"] or narrowing["budget_cat"] or narrowing["level"]):
         bulk_panel(out, search=narrowing["text"], key="txn_budget",
                    categories=known_categories(budget, cube.df["budget_cat"].dropna().unique()))
     else:
@@ -309,9 +327,7 @@ def _focus_on_a_single_pick(cube, spec, level_col, picked: list) -> None:
         st.session_state[ROOT_KEY] = path
     else:
         # Filed under more than one parent, so no single node holds it.
-        st.session_state[page_nav.NAV_KEY] = {
-            "focus": [], "filters": {"search": _disp(level_col, pick)},
-            "period": st.session_state.get(PERIOD_KEY)}
+        page_nav.narrow_spending(level=(level_col, pick), period=st.session_state.get(PERIOD_KEY))
     st.rerun()
 
 
@@ -331,7 +347,7 @@ def _previous_spend(cube, spec, level_col, earliest) -> pd.Series | None:
     archive does not cover that period."""
     prev_from, prev_to = previous_period(date.fromisoformat(spec.date_from),
                                          date.fromisoformat(spec.date_to))
-    if prev_from < month_start(earliest):
+    if not covered_from(prev_from, earliest):
         return None
     prev = cube.rollup(GroupingSpec(group_by=[level_col], filters=spec.filters,
                                     date_from=str(prev_from), date_to=str(prev_to),
@@ -344,13 +360,13 @@ def _flag_category(cube, spec, level_col, value) -> None:
         filters={**spec.filters, "flow": "spend", level_col: value},
         date_from=spec.date_from, date_to=spec.date_to, include_hidden=True))
     original = {"tier1": "", "tier2": "", "pfc_detailed": "", "merchant_name": ""}
+    target = {"label": _disp(level_col, value), level_col: str(value)}
     if not rep.empty:
         r = rep.iloc[0]
         original = {"tier1": r.get("tier1"), "tier2": r.get("tier2"),
                     "pfc_detailed": r.get("pfc_detailed"), "merchant_name": r.get("merchant")}
     correction_form(scope=level_col, original=original,
-                    target={"label": _disp(level_col, value), level_col: str(value),
-                            "merchant": original.get("merchant_name")},
+                    target=target,
                     key=f"flagcat_{level_col}_{value}")
 
 
@@ -364,7 +380,7 @@ def _hierarchy(rows: pd.DataFrame) -> list:
     if root and _nothing_visible_under(rows, root):
         root = st.session_state[ROOT_KEY] = []
 
-    kind = st.radio("Chart", ["Wheel", "Treemap"], horizontal=True,
+    kind = st.radio("Chart", _CHARTS, horizontal=True,
                     key="hier_kind", label_visibility="collapsed")
     _breadcrumb(root)
 
@@ -386,7 +402,7 @@ def _hierarchy(rows: pd.DataFrame) -> list:
         # than remounting the iframe — that remount was the blank "flash". The
         # warmed flag only changes once, for the initial-paint sizing fix.
         warm = int(bool(st.session_state.get("_hier_warmed")))
-        key = f"pe_{kind}_{warm}"
+        key = f"pe_{kind}_{warm}_{st.session_state.get('_hier_mount', 0)}"
         clicks = plotly_events(fig, click_event=True, override_height=560,
                                override_width="100%", key=key)
         st.caption("Click a slice to zoom in · breadcrumb or Zoom out to go back.")

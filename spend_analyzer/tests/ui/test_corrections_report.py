@@ -42,3 +42,12 @@ def test_given_recorded_correction_when_deleted_then_queue_empty(boot_app):
     widget(at.button, key=f"del_{seeded['id']}").click()
     at.run()
     assert corr.load_corrections() == []
+
+
+def test_given_a_chosen_layer_when_the_changed_field_suggests_another_then_the_choice_holds(at):
+    open_first_merchant(at)
+    widget(at.text_input, label="merchant_name →").set_value("Renamed")
+    widget(at.radio, label="Fix belongs to").set_value("local")
+    widget(at.button, label="Add to corrections report").click()
+    at.run()
+    assert [r["layer"] for r in corr.load_corrections()] == ["local"]

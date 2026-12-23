@@ -21,6 +21,9 @@ _TXN_COLS = ["date_resolved", "display_amount", "merchant", "budget_cat", "tier1
              "confidence"]
 
 
+MAX_OPEN_FORMS = 6
+
+
 def transaction_detail(rows: pd.DataFrame, title: str = "Transactions",
                        key: str = "txn", *, sort: str = "abs_amount",
                        ascending: bool = False, max_rows: int = 15, open_row=None) -> None:
@@ -83,7 +86,9 @@ def transaction_detail(rows: pd.DataFrame, title: str = "Transactions",
     if open_row and edited["Open"].any():
         open_row(ordered.iloc[edited["Open"].tolist().index(True)])
     flagged = [i for i, f in enumerate(edited["Flag"].tolist()) if f]
-    for i in flagged[:6]:
+    if len(flagged) > MAX_OPEN_FORMS:
+        st.caption(f"Showing the first {MAX_OPEN_FORMS} of {len(flagged)} flagged transactions.")
+    for i in flagged[:MAX_OPEN_FORMS]:
         r = ordered.iloc[i]
         label = f"{r.get('merchant')} · {money_cents(r.get('display_amount', 0))} · {r.get('date_resolved')}"
         fix_categorization(row=r, label=label, key=f"txn_{key}_{r['transaction_id']}", expanded=True)
@@ -337,11 +342,9 @@ def _correction_form_body(*, scope: str, original: dict, target: dict, key: str)
             if val and str(val) != str(original.get(fld, "")):
                 suggestion[fld] = val
 
-        auto = corr.suggest_layer(list(suggestion.keys())) if suggestion else "local"
         layer = st.radio(
-            "Fix belongs to", list(corr.LAYERS.keys()),
-            index=list(corr.LAYERS.keys()).index(auto), horizontal=True,
-            format_func=lambda L: f"{L} — {corr.LAYERS[L]}",
+            "Fix belongs to", [None, *corr.LAYERS], horizontal=True, key=f"corr_layer_{key}",
+            format_func=lambda L: f"{L} — {corr.LAYERS[L]}" if L else "auto — from the fields changed",
         )
         submitted = st.form_submit_button("Add to corrections report")
         if submitted:

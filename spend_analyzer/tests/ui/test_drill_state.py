@@ -142,3 +142,14 @@ def test_given_a_search_nav_when_spending_opens_then_the_search_box_holds_it(at)
     at.session_state[NAV_KEY] = _nav(filters={"search": "acme", "budget_cat": None})
     go(at, "Spending")
     assert widget(at.text_input, key="txn_search").value == "acme"
+
+
+def test_given_a_subcategory_filter_when_spending_opens_then_exactly_its_rows_are_listed(at, cube_df):
+    rows = cube_df[(cube_df["flow"] == "spend") & cube_df["tier2"].notna()]
+    value = rows["tier2"].mode().iat[0]
+    at.session_state[NAV_KEY] = _nav(filters={"search": "", "budget_cat": None, "level": ("tier2", value)},
+                                     period=(rows["date_resolved"].min(), rows["date_resolved"].max(), "all"))
+    go(at, "Spending")
+
+    assert int(_list_caption(at).split(" — ")[1].split(" ")[0].replace(",", "")) == (rows["tier2"] == value).sum()
+    assert any(b.label == f"{value} ×" for b in at.button)
