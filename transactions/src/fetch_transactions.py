@@ -35,6 +35,8 @@ from .projection import get_account_meta, write_csv
 # First sync after linking: Plaid may still be pulling history. Retry a few times.
 FIRST_RUN_RETRIES = 4
 FIRST_RUN_DELAY_S = 5
+MAX_SYNC_RESTARTS = 3
+_MUTATED_DURING_PAGINATION = "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
 
 
 def api_error_code(e: ApiException) -> str:
@@ -98,16 +100,30 @@ def sync_item(client, entry, raw_store) -> dict:
     access_token = entry["access_token"]
     owner = entry["owner"]
 
-    cursor = load_cursors().get(item_id)
+    start_cursor = cursor = load_cursors().get(item_id)
     counts = {"added": 0, "modified": 0, "removed": 0}
     first_call = cursor is None
+    restarts = 0
 
     while True:
         options = TransactionsSyncRequestOptions(include_personal_finance_category=True)
         kwargs = dict(access_token=access_token, options=options)
         if cursor:
             kwargs["cursor"] = cursor
-        resp = client.transactions_sync(TransactionsSyncRequest(**kwargs))
+        try:
+            resp = client.transactions_sync(TransactionsSyncRequest(**kwargs))
+        except ApiException as e:
+            if api_error_code(e) != _MUTATED_DURING_PAGINATION:
+                raise
+            # Plaid voids every page since start_cursor, so checkpointed progress goes too.
+            # Re-applying a page is harmless: the store is keyed by transaction_id.
+            save_cursor(item_id, start_cursor)
+            if restarts == MAX_SYNC_RESTARTS:
+                raise
+            restarts += 1
+            cursor = start_cursor
+            counts = dict.fromkeys(counts, 0)
+            continue
 
         # First-run history may not be ready yet — empty + has_more False. Retry.
         if (

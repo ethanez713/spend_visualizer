@@ -3,10 +3,13 @@
 Uses a fake Plaid client that returns canned sync pages, so the loop logic
 (deltas, de-dup, pagination, first-run retry) is exercised without any network.
 """
-import pytest
+import json
 
-from src.plaid_client import load_cursors
-from src.fetch_transactions import filter_tokens, sync_item
+import pytest
+from plaid.exceptions import ApiException
+
+from src.fetch_transactions import MAX_SYNC_RESTARTS, filter_tokens, sync_item
+from src.plaid_client import load_cursors, save_cursor
 
 ENTRY = {"item_id": "it1", "access_token": "tok", "owner": "u1"}
 
@@ -18,13 +21,30 @@ class FakeTxn(dict):
 
 
 class FakeClient:
+    """Serves ``pages`` in order; an exception among them is raised instead."""
     def __init__(self, pages):
         self._pages = list(pages)
-        self.calls = 0
+        self.cursors = []
+
+    @property
+    def calls(self):
+        return len(self.cursors)
 
     def transactions_sync(self, request):
-        self.calls += 1
-        return self._pages.pop(0)
+        self.cursors.append(request.to_dict().get("cursor"))
+        page = self._pages.pop(0)
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+
+def _api_error(code):
+    e = ApiException(status=400, reason=code)
+    e.body = json.dumps({"error_code": code})
+    return e
+
+
+MUTATED = "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
 
 
 def _page(added=(), modified=(), removed=(), has_more=False, next_cursor="c"):
@@ -121,3 +141,43 @@ def given_paginated_response_when_sync_then_all_pages_applied(state):
     assert set(raw_store) == {"p1", "p2"}
     assert client.calls == 2
     assert load_cursors()["it1"] == "c2"  # final cursor wins
+
+
+def given_data_mutates_between_pages_when_sync_then_restarts_from_the_first_pages_cursor(state):
+    save_cursor("it1", "start")
+    raw_store = {}
+    client = FakeClient([
+        _page(added=[FakeTxn(transaction_id="p1", date="2026-01-01")],
+              has_more=True, next_cursor="mid"),
+        _api_error(MUTATED),
+        _page(added=[FakeTxn(transaction_id="p1", date="2026-01-01"),
+                     FakeTxn(transaction_id="p2", date="2026-01-02")], next_cursor="end"),
+    ])
+
+    counts = sync_item(client, ENTRY, raw_store)
+
+    assert client.cursors == ["start", "mid", "start"]
+    assert set(raw_store) == {"p1", "p2"}
+    assert counts["added"] == 2
+    assert load_cursors()["it1"] == "end"
+
+
+def given_data_keeps_mutating_when_sync_then_raises_with_the_first_cursor_kept(state):
+    # The next run must begin at the first page again, not at the abandoned middle one.
+    save_cursor("it1", "start")
+    pages = [_page(has_more=True, next_cursor="mid"), _api_error(MUTATED)] * (MAX_SYNC_RESTARTS + 1)
+
+    with pytest.raises(ApiException):
+        sync_item(FakeClient(pages), ENTRY, {})
+
+    assert load_cursors()["it1"] == "start"
+
+
+def given_other_api_error_between_pages_when_sync_then_progress_so_far_is_kept(state):
+    save_cursor("it1", "start")
+    pages = [_page(has_more=True, next_cursor="mid"), _api_error("INTERNAL_SERVER_ERROR")]
+
+    with pytest.raises(ApiException):
+        sync_item(FakeClient(pages), ENTRY, {})
+
+    assert load_cursors()["it1"] == "mid"
