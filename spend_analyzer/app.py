@@ -18,7 +18,7 @@ from config_io import CONFIG_DIR, PERSONAL_CONFIG_DIR, load_app_config, load_bud
 from cube import Cube, GroupingSpec
 from data import MIRROR_CSV, build_cube
 from ingest.load import stat_source
-from viz import plural
+from viz import md_text, plural
 from views import budget as budget_view
 from periods import CUSTOM, DEFAULT_PRESET, PRESETS, preset_range
 from views import cashflow, merchants, overview, spending, suggestions
@@ -187,7 +187,7 @@ def _hidden_manager(sb) -> None:
         return
     for r in list(rules):
         c1, c2 = sb.columns([4, 1])
-        c1.caption(r["label"])
+        c1.caption(md_text(r["label"]))
         if c2.button("×", key=f"unhide_{r['dim']}_{r['value']}"):
             state.unhide(r["dim"], r["value"])
             st.rerun()

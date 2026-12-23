@@ -12,6 +12,8 @@ def money(x: float) -> str:
     """Whole dollars for a total; cents only under $10, where rounding would hide the
     amount. A single transaction's amount uses `money_cents`."""
     try:
+        if x != x:
+            return "—"
         sign = "−" if x < 0 else ""
         return f"{sign}${abs(x):,.0f}" if abs(x) >= 10 else f"{sign}${abs(x):,.2f}"
     except (TypeError, ValueError):
@@ -27,6 +29,13 @@ def money_cents(x: float) -> str:
     return f"{'−' if x < 0 else ''}${abs(x):,.2f}"
 
 
+def net_amount(rows: pd.DataFrame) -> float:
+    """What a list of transactions adds up to: money out less money in, or the money in
+    when the list holds nothing but income."""
+    out = float(rows["amount"].sum())
+    return -out if (rows["flow"] == "income").all() else out
+
+
 def money_md(x: float) -> str:
     """`money` for Markdown surfaces (captions, st.markdown): two bare dollar signs
     in one string are read as LaTeX delimiters and garble the text between them."""
@@ -40,6 +49,11 @@ def md_text(s: str) -> str:
     """Data shown inside a Markdown surface, with its markup characters neutralised:
     a merchant called ``**1234`` is a name, not a bold run."""
     return str(s).translate(_MD_SPECIAL)
+
+
+def md_code(s: str) -> str:
+    """Data shown as inline code; a backtick in it would end the span early."""
+    return f"`{str(s).replace('`', chr(39))}`"
 
 
 def rows_key(prefix: str, *columns) -> str:

@@ -18,7 +18,7 @@ import budget_edits
 import corrections as corr
 import manual_edits
 import merchant_merge
-from viz import category_pair, money_cents, plural, sanitize_for_csv, table_height
+from viz import category_pair, md_text, money_cents, plural, sanitize_for_csv, table_height
 from views._widgets import all_raw_records, raw_record
 
 
@@ -116,9 +116,9 @@ def _render_budget_edits() -> None:
     with st.expander(f"Revoke a budget edit · {len(items)}"):
         for e, row in zip(reversed(items), reversed(rows)):
             c1, c2 = st.columns([5, 1])
-            c1.write(f"`{e['id']}` · {e['scope']} · **{row['target']}** → {row['counts as']} · "
+            c1.write(f"`{e['id']}` · {e['scope']} · **{md_text(row['target'])}** → {md_text(row['counts as'])} · "
                      f"covers {plural(row['rows covered'], 'row')}"
-                     + (f" — {e['note']}" if e.get("note") else ""))
+                     + (f" — {md_text(e['note'])}" if e.get("note") else ""))
             if c2.button("Revoke", key=f"revoke_budget_{e['id']}"):
                 manual_edits.revoke(e["id"])
                 st.rerun()
@@ -137,7 +137,7 @@ def _render_merchant_merges() -> None:
     for e in reversed(entries):
         absorbed, chosen = e["match"]["merchant_id"], e["set"]
         c1, c2 = st.columns([5, 1])
-        c1.write(f"`{absorbed}` merged into **{chosen['name']}**" if "into" in chosen
+        c1.write(f"`{absorbed}` merged into **{md_text(chosen['name'])}**" if "into" in chosen
                  else f"`{absorbed}` and `{chosen['distinct']}` are not the same")
         if c2.button("Revoke", key=f"revoke_merge_{e['id']}"):
             manual_edits.revoke(e["id"])
@@ -168,9 +168,9 @@ def _describe_transaction(transaction_id: str) -> str:
 def _revoke_list(items: list[dict], rows: list[dict]) -> None:
     for it, row in zip(reversed(items), reversed(rows)):
         c1, c2 = st.columns([5, 1])
-        c1.write(f"`{it['id']}` · {it['scope']} · **{row['target']}** → "
+        c1.write(f"`{it['id']}` · {it['scope']} · **{md_text(row['target'])}** → "
                  f"{row['→ category']} · covers {plural(row['rows covered'], 'row')}"
-                 + (f" — {it['note']}" if it.get("note") else ""))
+                 + (f" — {md_text(it['note'])}" if it.get("note") else ""))
         if c2.button("Revoke", key=f"revoke_{it['id']}"):
             manual_edits.revoke(it["id"])
             st.rerun()
@@ -211,7 +211,7 @@ def _render_triage_notes() -> None:
             st.rerun()
 
     with st.expander("Preview the copy/paste report"):
-        st.markdown(md)
+        st.code(md, language="markdown", wrap_lines=True)
 
     with st.expander(f"Remove a single note · {len(items)}"):
         _note_list(items)
@@ -221,7 +221,7 @@ def _note_list(items: list[dict]) -> None:
     for c in items:
         cols = st.columns([5, 1])
         diff = ", ".join(f"{k}→{c['suggestion'][k]}" for k in c["changed_fields"])
-        cols[0].write(f"`{c['layer']}` · **{c['target'].get('label','')}** — {diff}")
+        cols[0].write(f"`{c['layer']}` · **{md_text(c['target'].get('label', ''))}** — {md_text(diff)}")
         if cols[1].button("Delete", key=f"del_{c['id']}"):
             corr.delete_correction(c["id"])
             st.rerun()

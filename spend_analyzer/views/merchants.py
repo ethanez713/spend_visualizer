@@ -53,7 +53,7 @@ def _possible_duplicates(df: pd.DataFrame) -> None:
                           f"({plural(kept['visits'], 'visit')}, {money_md(kept['total'])}) · "
                           f"{md_text(kept['category'])}")
             pair_key = f"{absorbed['merchant_id']}_{kept['merchant_id']}"
-            if c[1].button(f"Merge into {kept['name']}", key=f"mm_merge_{pair_key}", width="stretch"):
+            if c[1].button(f"Merge into {md_text(kept['name'])}", key=f"mm_merge_{pair_key}", width="stretch"):
                 _merge(absorbed["merchant_id"], kept)
             if c[2].button("Not the same", key=f"mm_distinct_{pair_key}", width="stretch"):
                 _save_decision(lambda: manual_edits.mark_merchants_distinct(
@@ -131,8 +131,14 @@ def render(cube: Cube, spec: GroupingSpec, anchor: date) -> None:
     shown = st.session_state.get("_merchant_shown")
     if shown in everyone:
         _merchant_detail(rows, shown, cube.df)
+    elif shown:
+        st.info(f"No spending at {md_text(shown)} in this period.")
 
-    _recurring(rows, anchor)
+    # Cadence and the next charge are read from the latest year whatever the period: a
+    # period that ends earlier would call every subscription overdue.
+    _recurring(cube.filtered(GroupingSpec(filters={**spec.filters, "flow": "spend"},
+                                          date_from=str(add_months(anchor, -RECURRING_MONTHS)),
+                                          include_hidden=True)), anchor)
 
 
 def _merchant_detail(rows: pd.DataFrame, pick: str, all_rows: pd.DataFrame) -> None:

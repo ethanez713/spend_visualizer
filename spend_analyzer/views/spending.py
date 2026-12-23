@@ -206,7 +206,7 @@ def _showing(root: list, narrowing: dict) -> None:
     with st.container(horizontal=True, gap="small", vertical_alignment="center"):
         st.caption("Showing:")
         for label, key, empty in chips:
-            st.button(f"{label} ×", key=f"chip_{key}", on_click=_clear_filter, args=(key, empty))
+            st.button(f"{md_text(label)} ×", key=f"chip_{key}", on_click=_clear_filter, args=(key, empty))
 
 
 def _transaction_list(cube: Cube, budget: Budget, rows: pd.DataFrame, root: list, narrowing: dict) -> None:
@@ -402,7 +402,7 @@ def _hierarchy(rows: pd.DataFrame) -> list:
 
     if hidden.any():
         names = ", ".join(sorted(sub.loc[hidden, "tier1"].unique()))
-        st.caption(f"Hidden (not charted): {names} ({money(sub.loc[hidden,'spend'].sum())})")
+        st.caption(f"Hidden (not charted): {md_text(names)} ({money_md(sub.loc[hidden, 'spend'].sum())})")
 
     # One-time warm-up: the component mis-sizes on the very first page paint
     # (renders before layout settles, hiding text). A single rerun fixes it.
@@ -433,12 +433,14 @@ def _breadcrumb(root: list) -> None:
     with st.container(horizontal=True, gap="small", vertical_alignment="center"):
         for i, name in enumerate(crumbs):
             here = i == len(crumbs) - 1
-            if st.button(name, key=f"crumb_{i}", type="tertiary" if here else "secondary",
+            if st.button(md_text(name), key=f"crumb_{i}", type="tertiary" if here else "secondary",
                          disabled=here):
                 st.session_state[ROOT_KEY] = root[:i]
+                _forget_clicks()
                 st.rerun()
         if root and st.button("Zoom out", key="zoom_out", icon=":material/arrow_upward:"):
             st.session_state[ROOT_KEY] = root[:-1]
+            _forget_clicks()
             st.rerun()
 
 

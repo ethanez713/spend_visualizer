@@ -47,7 +47,7 @@ def transaction_detail(rows: pd.DataFrame, title: str = "Transactions",
     if open_row:
         disp.insert(1, "Open", False)
 
-    st.caption(f"{md_text(title)} — {plural(len(disp), 'transaction')} · {money_md(_net(rows))}  "
+    st.caption(f"{md_text(title)} — {plural(len(disp), 'transaction')} · {"net " if rows["flow"].nunique() > 1 else ""}{money_md(net_amount(rows))}  "
                "·  tick Flag on a row to fix its category")
     edited = st.data_editor(
         disp.style.format({"display_amount": money_cents}), width="stretch", hide_index=True,
@@ -88,15 +88,11 @@ def transaction_detail(rows: pd.DataFrame, title: str = "Transactions",
         fix_categorization(row=r, label=label, key=f"txn_{key}_{r['transaction_id']}", expanded=True)
 
 
-def _net(rows: pd.DataFrame) -> float:
-    return float(rows["display_amount"].sum())
-
-
 def hide_button(dim: str, value, label: str, *, key: str) -> None:
     """An 'eye' toggle that hides/shows a category across all views."""
     hidden = state.is_hidden(dim, value)
     icon = "Show" if hidden else "Hide"
-    if st.button(f"{icon} {label}", key=key):
+    if st.button(f"{icon} {md_text(label)}", key=key):
         state.toggle_hidden(dim, value, label)
         st.rerun()
 
@@ -149,7 +145,7 @@ def provenance_explain(row) -> None:
         orig = (f"{_txt(row.get('original_pf_primary'))} / "
                 f"{_txt(row.get('original_pf_detailed'))}")
         conf = _txt(row.get("category_update_confidence"))
-        line = (f"**Why this category:** {badge} `{reason}` changed Plaid's "
+        line = (f"**Why this category:** {badge} {md_code(reason)} changed Plaid's "
                 f"`{orig}` to `{cur}`")
         if conf:
             line += f" (confidence {conf})"
@@ -166,7 +162,7 @@ def provenance_explain(row) -> None:
                 f"{_txt(row.get('review_detailed'))}")
         src = _txt(row.get("review_source"))
         why = _txt(row.get("review_reason"))
-        st.markdown(f"**Pending suggestion** ({src}): `{sugg}` — {why}. "
+        st.markdown(f"**Pending suggestion** ({src}): `{sugg}` — {md_text(why)}. "
                     "Decide it in Review.")
         _rule_hint(details.get(why))
 
@@ -174,8 +170,8 @@ def provenance_explain(row) -> None:
 def _rule_hint(rule: dict | None) -> None:
     if not rule:
         return
-    st.caption(f"↳ rule `{rule['rule_id']}` ({rule['kind']}, {rule['origin']}, "
-               f"trust={rule['trust']}): pattern `{rule['pattern']}` → "
+    st.caption(f"↳ rule {md_code(rule['rule_id'])} ({rule['kind']}, {rule['origin']}, "
+               f"trust={rule['trust']}): pattern {md_code(rule['pattern'])} → "
                f"`{rule['primary']} / {rule['detailed']}` — full tables in the "
                "Rules tab.")
 
@@ -187,7 +183,7 @@ def fix_categorization(*, row, label: str, key: str,
     The PRIMARY action is the sticky override intent; the report queue is a
     deliberately-secondary "note to self" that never changes records.
     """
-    with st.expander(f"Fix categorization — {label}", expanded=expanded):
+    with st.expander(f"Fix categorization — {md_text(label)}", expanded=expanded):
         provenance_explain(row)
         st.divider()
         t_re, t_rep = st.tabs(["Override category",
@@ -242,23 +238,25 @@ def recategorize_form(*, row, key: str, default_scope: str = "transaction") -> N
     # Plaid names no merchant on these rows, so only the description can generalize.
     scopes = ["transaction", "merchant", "description"] if has_merchant \
         else ["transaction", "description"]
-    labels = {"transaction": "just this transaction",
-              "merchant": f"every transaction from “{merchant}”",
+    amount = money_cents(float(raw.get("amount") or 0)).replace("$", "\\$")
+    labels = {"transaction": f"just this transaction ({row.get('date_resolved')}, {amount})",
+              "merchant": f"every transaction from “{md_text(merchant)}”",
               "description": "every transaction whose description contains…"}
     scope = st.radio(
         "Apply to", scopes, horizontal=True, format_func=labels.get, key=f"rc_s_{key}",
         index=scopes.index(default_scope) if default_scope in scopes else 0)
-    phrase, would_change = None, 0
-    if scope == "description":
-        phrase, would_change = _description_rule(raw, d, key)
+    phrase = _description_rule(raw, d, key) if scope == "description" else None
     note = st.text_input("Note (why?)", key=f"rc_n_{key}")
     if st.button("Save edit", key=f"rc_b_{key}", type="primary"):
-        if (p, d) == (cur_p, cur_d) and not would_change:
-            st.warning("That is already the current category — nothing to save.")
-            return
+        records = all_raw_records()
+        sources = merchant_merge.representatives(raw, records) if scope == "merchant" else [raw]
         try:
-            manual_edits.add_edit(raw, scope=scope, primary=p, detailed=d, note=note,
-                                  phrase=phrase)
+            edits = [manual_edits.build_edit(r, scope=scope, primary=p, detailed=d, note=note,
+                                             phrase=phrase) for r in sources]
+            if all(_detailed(r) == d for r in manual_edits.covered_records(edits, records)):
+                st.warning("Everything this covers already has that category. Nothing to save.")
+                return
+            manual_edits.append(edits)
         except (ValueError, OSError) as e:
             st.error(f"Could not save the edit: {e}")
             return
@@ -313,7 +311,7 @@ def correction_form(*, scope: str, original: dict, target: dict, key: str,
     the expander (for callers already inside one — Streamlit can't nest them).
     """
     if wrap:
-        with st.expander(f"Flag a categorization problem — {target.get('label', scope)}"):
+        with st.expander(f"Flag a categorization problem — {md_text(target.get('label', scope))}"):
             _correction_form_body(scope=scope, original=original, target=target, key=key)
     else:
         _correction_form_body(scope=scope, original=original, target=target, key=key)

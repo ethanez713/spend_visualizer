@@ -176,10 +176,10 @@ def _adjustments_panel(cube: Cube, spec: GroupingSpec, categories: list[str]) ->
         for entry in reversed(items):
             chosen = entry["set"]
             left, right = st.columns([5, 1])
-            left.write(f"`{entry['id']}` · {chosen['date']} · **{chosen['description']}** · "
-                       f"{chosen['budget_category']} · {chosen['amount']:+,.2f}"
-                       + (f" · {chosen['person']}" if chosen.get("person") else "")
-                       + (f" — {entry['note']}" if entry.get("note") else ""))
+            left.write(f"`{entry['id']}` · {chosen['date']} · **{md_text(chosen['description'])}** · "
+                       f"{md_text(chosen['budget_category'])} · {chosen['amount']:+,.2f}"
+                       + (f" · {md_text(chosen['person'])}" if chosen.get("person") else "")
+                       + (f" — {md_text(entry['note'])}" if entry.get("note") else ""))
             if right.button("Revoke", key=f"revoke_adjust_{entry['id']}"):
                 manual_edits.revoke(entry["id"])
                 st.rerun()
@@ -370,7 +370,7 @@ def render(cube: Cube, spec: GroupingSpec, budget: Budget, window: int) -> None:
         st.caption("Budget categories only; projects and offsets as configured.")
         if table["_hidden"].any():
             hidden_names = table.loc[table["_hidden"], "Category"].tolist()
-            st.caption(f"Hidden from totals: {', '.join(hidden_names)}")
+            st.caption(f"Hidden from totals: {md_text(', '.join(hidden_names))}")
 
     if not projects.empty:
         st.subheader("Projects")

@@ -18,7 +18,7 @@ import pandas as pd
 import streamlit as st
 
 import rules_bridge
-from viz import money
+from viz import md_code, money_md
 
 
 @st.cache_data(show_spinner="Scanning archive against the rule tables…")
@@ -124,7 +124,7 @@ def _render_rule_inspector(rules: list[dict], scan: dict) -> None:
         return
     rows = pd.DataFrame(by_rule[pick])
     total = rows["amount"].sum() if "amount" in rows.columns else 0.0
-    st.caption(f"`{pick}` — {len(rows)} rows · net {money(total)}")
+    st.caption(f"{md_code(pick)} — {len(rows)} rows · net {money_md(total)}")
     st.dataframe(rows.drop(columns=["transaction_id"], errors="ignore"),
                  width="stretch", hide_index=True)
 

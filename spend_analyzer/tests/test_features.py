@@ -183,3 +183,29 @@ def test_a_table_key_follows_its_rows_and_their_order():
     assert rows_key("t", ["a", "b"]) == rows_key("t", ["a", "b"])
     assert len({rows_key("t", ["a", "b"]), rows_key("t", ["b", "a"]), rows_key("t", ["a"]),
                 rows_key("t", ["a", "b"], ["x", "y"])}) == 4
+
+
+def test_given_a_merchant_with_quotes_and_brackets_when_reported_then_the_snippet_is_yaml_that_matches_it():
+    import re
+
+    import yaml
+    merchant = "Nonna's Table (Main)"
+    fix = {"id": "1", "layer": "local", "scope": "merchant", "changed_fields": ["tier1"],
+           "target": {"label": merchant, "merchant": merchant}, "original": {}, "suggestion": {"tier1": "Dining: Out"}}
+
+    snippet = corr.report_markdown([fix]).split("```yaml\n")[1].split("```")[0]
+
+    ((pattern, spec),) = yaml.safe_load(snippet)["merchant_overrides"].items()
+    assert re.search(pattern, merchant) and spec == {"tier1": "Dining: Out"}
+
+
+def test_net_amount_subtracts_money_in_and_reads_an_income_list_as_income():
+    from viz import net_amount
+    rows = pd.DataFrame({"amount": [50.0, -300.0, -200.0], "flow": ["excluded"] * 3})
+    assert net_amount(rows) == -450.0
+    assert net_amount(pd.DataFrame({"amount": [-900.0], "flow": ["income"]})) == 900.0
+
+
+def test_money_shows_a_dash_for_a_missing_figure():
+    from viz import money
+    assert money(float("nan")) == "—"
