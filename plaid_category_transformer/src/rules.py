@@ -161,7 +161,7 @@ class MerchantMemory:
             raise
 
 
-_NOT_A_PURCHASE = {"INCOME", "TRANSFER_IN", "TRANSFER_OUT"}
+_NOT_A_PURCHASE = {"INCOME", "TRANSFER_IN", "TRANSFER_OUT", "LOAN_PAYMENTS", "BANK_FEES"}
 
 
 def _merchant_keys(record: dict) -> list[str]:
@@ -211,16 +211,13 @@ def apply_rules(record: dict, memory: MerchantMemory | None = None,
                 refunds: RefundIndex | None = None) -> RuleHit | None:
     """Return the first mechanical suggestion for ``record``, or None.
 
-    Order (first hit wins, except that an ``auto`` hit beats a ``flag`` one): refund of an
-    earlier charge → merchant memory → POS prefix → website → keywords. Any hit whose ``(primary, detailed)`` is not valid in the vendored
-    taxonomy is skipped (so a typo'd rule table can never emit an out-of-taxonomy category).
+    Order (first hit wins, except that an ``auto`` hit beats a ``flag`` one): merchant memory
+    → POS prefix → website → keywords → refund of an earlier charge, which is inferred and so
+    yields to anything stated. Any hit whose ``(primary, detailed)`` is not valid in the
+    vendored taxonomy is skipped (so a typo'd rule table can never emit an out-of-taxonomy
+    category).
     """
     candidates: list[RuleHit] = []
-
-    if refunds is not None:
-        hit = refunds.lookup(record)
-        if hit:
-            candidates.append(hit)
 
     if memory is not None:
         hit = memory.lookup(record)
@@ -248,6 +245,11 @@ def apply_rules(record: dict, memory: MerchantMemory | None = None,
         if contains_word(text, kw):
             candidates.append(RuleHit(p, d, f"keyword:{kw}", "MEDIUM", trust))
             break
+
+    if refunds is not None:
+        hit = refunds.lookup(record)
+        if hit:
+            candidates.append(hit)
 
     valid = [hit for hit in candidates if is_valid(hit.primary, hit.detailed)]
     # A hit the pipeline may apply outranks one it may only suggest, wherever the cascade

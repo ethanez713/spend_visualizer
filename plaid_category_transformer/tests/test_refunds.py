@@ -3,6 +3,8 @@ refund of that purchase, not income: it takes the charge's category."""
 import json
 
 import persister
+import pytest
+
 import src.transformer as tr
 from src.rules import RefundIndex, apply_rules
 
@@ -104,3 +106,19 @@ def given_income_credit_in_input_when_run_then_refund_category_applied_and_logge
     assert credit["personal_finance_category"]["detailed"] == "TRAVEL_LODGING"
     assert credit["original_pf_category_primary"] == "INCOME"
     assert credit["category_update_reason"] == "refund:same-merchant"
+
+
+@pytest.mark.parametrize("primary, detailed", [
+    ("LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"),
+    ("BANK_FEES", "BANK_FEES_OTHER_BANK_FEES")])
+def given_interest_from_the_bank_that_takes_the_loan_payment_when_applied_then_still_income(
+        make_record, primary, detailed):
+    paid = _charge(make_record, personal_finance_category={
+        "primary": primary, "detailed": detailed, "confidence_level": "HIGH"})
+    assert _hit(_credit(make_record, amount=-0.05), paid) is None
+
+
+def given_cashback_deposit_when_the_bank_also_sells_something_then_the_cashback_rule_wins(
+        make_record):
+    credit = _credit(make_record, original_description="Harbor View Inn DES:CASHREWARD")
+    assert _hit(credit, _charge(make_record)).detailed == "INCOME_OTHER_INCOME"
