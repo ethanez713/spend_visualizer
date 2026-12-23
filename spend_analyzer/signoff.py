@@ -19,6 +19,7 @@ import pandas as pd
 
 import budget_edits
 import manual_edits
+import merchant_merge
 
 ACTION = "budget_review"
 NEW, REVIEWED, CHANGED = "new", "reviewed", "changed"
@@ -118,7 +119,7 @@ def sheet_coverage(path: Path) -> tuple[set[str], str | None]:
     ids: set[str] = set()
     floor: str | None = None
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8").split("\n")
     except OSError:
         return ids, None
     for line in lines:
@@ -203,18 +204,22 @@ def rule_category(edit: dict) -> str:
     return NOT_IN_BUDGET if chosen.get("exclude") else chosen.get("budget_category") or ""
 
 
-def rule_preview(candidate: dict, current: list[dict], raw_records: list[dict],
+def rule_preview(candidates: list[dict], current: list[dict], raw_records: list[dict],
                  categories: dict[str, str | None], retire: str | None = None) -> list[str]:
-    """The transaction ids whose budget category ``candidate`` would change, matched with
+    """The transaction ids whose budget category the ``candidates`` would change, matched with
     the transformer's precedence against the edits already in force (``current``, minus
     the one being replaced, ``retire``). ``categories`` is each row's current category."""
     manual, _ = manual_edits._import()
-    deciding = [e for e in current if e["set"] and e.get("id") != retire] + [candidate]
+    deciding = [e for e in current if e["set"] and e.get("id") != retire] + candidates
     index = manual.ManualIndex(deciding)
-    target = rule_category(candidate)
-    return [r["transaction_id"] for r in raw_records
-            if r.get("transaction_id") in categories and index.match(r) is candidate
-            and category_label(categories[r["transaction_id"]]) != target]
+    target = {c["id"]: rule_category(c) for c in candidates}
+    moved = []
+    for r in raw_records:
+        hit = budget_edits.match_row(index, r)
+        if (hit is not None and hit.get("id") in target and r.get("transaction_id") in categories
+                and category_label(categories[r["transaction_id"]]) != target[hit["id"]]):
+            moved.append(r["transaction_id"])
+    return moved
 
 
 def merchant_offers(before: pd.DataFrame, after: pd.DataFrame, raw_lookup) -> list[dict]:
@@ -243,6 +248,11 @@ def build_rule(record: dict, category: str, *, scope: str = "merchant",
     return budget_edits.build_edit(record, scope=scope, phrase=phrase, note=note,
                                    category=None if excluded else category, exclude=excluded,
                                    source="ui-review")
+
+
+def merchant_rules(record: dict, records: list[dict], category: str) -> list[dict]:
+    """The rules that file every transaction of ``record``'s merchant, merged ones included."""
+    return [build_rule(r, category) for r in merchant_merge.representatives(record, records)]
 
 
 def retarget(rule: dict, category: str) -> dict:

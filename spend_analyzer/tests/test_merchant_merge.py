@@ -75,3 +75,21 @@ def test_given_aliases_when_applied_then_rows_group_under_the_kept_merchant():
     assert df.groupby("merchant")["spend"].sum().to_dict() == {"Tidy Home": 12.0}
     assert df["merchant_id"].tolist() == ["b", "b"]
     assert df["category_path"].iloc[0] == ["House", "Tidy Home"]
+
+
+def test_given_malformed_entries_when_resolved_then_they_are_ignored():
+    entries = [_merge("a", "x", "y"), {"id": "b", "action": merchant_merge.ACTION},
+               {"id": "c", "action": merchant_merge.ACTION, "match": {"merchant_id": "z"}, "set": []}]
+    assert resolve(entries) == {"x": ("y", "y")} and rejected_pairs(entries) == set()
+
+
+def test_given_a_merged_merchant_when_a_rule_is_written_then_each_plaid_merchant_gets_one(monkeypatch):
+    def raw(tid, entity):
+        return {"transaction_id": tid, "merchant_entity_id": entity, "merchant_name": entity.upper(), "amount": 1}
+    records = [raw("1", "kept"), raw("2", "absorbed"), raw("3", "absorbed"), raw("4", "other")]
+    monkeypatch.setattr(merchant_merge, "load_entries", lambda: [_merge("a", "absorbed", "kept")])
+
+    for start in (records[0], records[1]):
+        found = merchant_merge.representatives(start, records)
+        assert sorted(r["merchant_entity_id"] for r in found) == ["absorbed", "kept"]
+    assert merchant_merge.representatives(records[3], records) == [records[3]]

@@ -42,7 +42,7 @@ def test_given_unchanged_category_when_save_clicked_then_warning_and_no_write(at
     open_first_merchant(at)
     widget(at.button, key_prefix="rc_b_").click()
     at.run()
-    assert any("already the current category" in str(w.value) for w in at.warning)
+    assert any("already has that category" in str(w.value) for w in at.warning)
     assert not isolate_writes.exists(), "a no-op save must not touch the intent log"
 
 

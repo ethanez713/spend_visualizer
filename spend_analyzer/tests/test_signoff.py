@@ -194,7 +194,7 @@ def test_given_a_merchant_rule_when_previewed_then_rows_set_by_hand_keep_their_c
     rule = _rule(RAW["b"], "Travel")
     categories = {"a": "Dining Out", "b": "Dining Out", "c": "Travel"}
 
-    assert signoff.rule_preview(rule, [hand], list(RAW.values()), categories) == ["b"]
+    assert signoff.rule_preview([rule], [hand], list(RAW.values()), categories) == ["b"]
 
 
 def test_given_an_existing_rule_retargeted_when_previewed_then_the_old_rule_is_ignored(bridge):
@@ -202,7 +202,7 @@ def test_given_an_existing_rule_retargeted_when_previewed_then_the_old_rule_is_i
     new = signoff.retarget(old, signoff.NOT_IN_BUDGET)
     categories = {"a": "Dining Out", "b": "Dining Out", "c": None}
 
-    assert signoff.rule_preview(new, [old], list(RAW.values()), categories, retire="old") == ["a", "b"]
+    assert signoff.rule_preview([new], [old], list(RAW.values()), categories, retire="old") == ["a", "b"]
     assert new["match"] == old["match"] and new["set"] == {"exclude": True} and new["id"] != "old"
 
 

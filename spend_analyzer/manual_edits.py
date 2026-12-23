@@ -63,15 +63,26 @@ def taxonomy() -> tuple[list[str], dict[str, list[str]]]:
     return tax.PRIMARY, tax.DETAILED
 
 
-def add_edit(raw_record: dict, *, scope: str, primary: str, detailed: str,
-             note: str = "", path: str | None = None, source: str = "ui",
-             phrase: str | None = None) -> dict:
-    """Validate + append one intent. Raises ValueError on bad input. ``phrase`` is the
-    text a description-scope intent matches on."""
+def build_edit(raw_record: dict, *, scope: str, primary: str, detailed: str,
+               note: str = "", source: str = "ui", phrase: str | None = None) -> dict:
+    """One category intent. Raises ValueError on bad input. ``phrase`` is the text a
+    description-scope intent matches on."""
     manual, _ = _import()
-    intent = manual.build_intent(scope=scope, primary=primary, detailed=detailed,
-                                 record=raw_record, note=note, source=source, phrase=phrase)
-    return manual.append_intent(path or edits_path(), intent)
+    return manual.build_intent(scope=scope, primary=primary, detailed=detailed,
+                               record=raw_record, note=note, source=source, phrase=phrase)
+
+
+def append(intents: list[dict], path: str | None = None) -> None:
+    manual, _ = _import()
+    for intent in intents:
+        manual.append_intent(path or edits_path(), intent)
+
+
+def add_edit(raw_record: dict, *, path: str | None = None, **fields) -> dict:
+    """Build and append one category intent (see ``build_edit``)."""
+    intent = build_edit(raw_record, **fields)
+    append([intent], path)
+    return intent
 
 
 def normalize_phrase(text: str) -> str:
@@ -148,6 +159,13 @@ def overlay(records: list[dict], path: str | None = None) -> None:
     manual, _ = _import()
     store = {r["transaction_id"]: r for r in records if r.get("transaction_id")}
     manual.apply_manual_edits(store, manual.load_index(path or edits_path()))
+
+
+def covered_records(items: list[dict], records: list[dict]) -> list[dict]:
+    """The records at least one of these intents applies to, by the transformer's matcher."""
+    manual, _ = _import()
+    index = manual.ManualIndex(items)
+    return [r for r in records if index.match(r) is not None]
 
 
 def affected_counts(items: list[dict], records: list[dict] | None = None) -> dict[str, int]:

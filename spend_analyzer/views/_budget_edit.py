@@ -7,7 +7,8 @@ import streamlit as st
 
 import budget_edits
 import manual_edits
-from viz import plural
+import merchant_merge
+from viz import md_text, plural
 from views._widgets import all_raw_records, raw_record
 
 KEEP_CATEGORY = "Keep the category (note only)"
@@ -33,6 +34,9 @@ def bulk_panel(rows: pd.DataFrame, *, search: str, categories: list[str], key: s
         changing = _rows_changing(rows, category, choice == EXCLUDE)
         st.caption(f"{changing} of the {len(rows)} rows shown would change budget category."
                    if choice != KEEP_CATEGORY else "Only the note is written.")
+        if scope != "transaction":
+            st.caption(f"This rule covers {plural(_covered(rows, scope, search), 'transaction')} in the "
+                       "archive, whatever the filters show, and every future one.")
         if st.button("Apply", key=f"{key}_apply", type="primary"):
             _apply(rows, scope, category=category, exclude=choice == EXCLUDE, note=note,
                    phrase=search)
@@ -42,9 +46,9 @@ def _scopes(rows: pd.DataFrame, search: str) -> dict[str, str]:
     scopes = {"transaction": f"just these {plural(len(rows), 'row')}"}
     merchants = rows["merchant"].dropna().unique()
     if len(merchants) == 1 and _names_a_merchant(rows.iloc[0]["transaction_id"]):
-        scopes["merchant"] = f"every transaction from “{merchants[0]}”, including future ones"
+        scopes["merchant"] = f"every transaction from “{md_text(merchants[0])}”, including future ones"
     if len(manual_edits.normalize_phrase(search)) >= 4:
-        scopes["description"] = f"every transaction whose description contains “{search}”"
+        scopes["description"] = f"every transaction whose description contains “{md_text(search)}”"
     return scopes
 
 
@@ -74,9 +78,9 @@ def _apply(rows: pd.DataFrame, scope: str, *, category, exclude: bool, note: str
             edits = [budget_edits.build_edit(r, scope=scope, category=category, exclude=exclude,
                                              note=note) for r in records]
         else:
-            matching = _representative(rows, scope, phrase)
-            edits = [budget_edits.build_edit(matching, scope=scope, category=category,
-                                             exclude=exclude, note=note, phrase=phrase)]
+            edits = [budget_edits.build_edit(r, scope=scope, category=category, exclude=exclude,
+                                             note=note, phrase=phrase)
+                     for r in _rule_sources(rows, scope, phrase)]
         written = budget_edits.append_edits(edits)
     except (ValueError, OSError) as e:
         st.error(f"Could not save the budget edit: {e}")
@@ -85,16 +89,23 @@ def _apply(rows: pd.DataFrame, scope: str, *, category, exclude: bool, note: str
     st.rerun()
 
 
-def _representative(rows: pd.DataFrame, scope: str, phrase: str) -> dict:
-    """A raw record the scope's match can be written from: for a phrase, one the phrase
-    occurs in (the transformer refuses a phrase its source row does not contain)."""
+def _rule_sources(rows: pd.DataFrame, scope: str, phrase: str) -> list[dict]:
+    """The raw records to write the rule from: for a phrase, one the phrase occurs in (the
+    transformer refuses a phrase its source row does not contain); for a merchant, one for
+    each merchant merged into it."""
     for tid in rows["transaction_id"]:
         record = raw_record(tid)
-        if record and (scope == "merchant" or manual_edits.description_matches([record], phrase)):
-            return record
+        if record and scope == "merchant":
+            return merchant_merge.representatives(record, all_raw_records())
+        if record and manual_edits.description_matches([record], phrase):
+            return [record]
     raise ValueError("no row shown can be used to write that rule")
 
 
-def covered(edit: dict) -> int:
-    """How many archive rows an edit currently applies to."""
-    return manual_edits.affected_counts([edit], all_raw_records()).get(edit["id"], 0)
+def _covered(rows: pd.DataFrame, scope: str, phrase: str) -> int:
+    try:
+        rules = [budget_edits.build_edit(r, scope=scope, note="preview", phrase=phrase)
+                 for r in _rule_sources(rows, scope, phrase)]
+    except ValueError:
+        return 0
+    return len(manual_edits.covered_records(rules, all_raw_records()))

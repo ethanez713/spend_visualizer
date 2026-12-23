@@ -10,8 +10,9 @@ import pandas as pd
 import streamlit as st
 
 import manual_edits
+import merchant_merge
 from viz import category_pair, md_text, money_cents, rule_reason
-from views._widgets import raw_record, recategorize_form
+from views._widgets import all_raw_records, raw_record, recategorize_form
 
 _SOURCES = {"mechanical": "a rule", "llm": "the local model", "claude": "the Claude audit"}
 
@@ -75,8 +76,10 @@ def _card(row) -> None:
 
 
 def _decide(raw: dict, scope: str, primary: str, detailed: str, note: str, done: str) -> None:
-    _save(lambda: manual_edits.add_edit(raw, scope=scope, primary=primary, detailed=detailed,
-                                        note=note, source="ui-review"), done)
+    sources = merchant_merge.representatives(raw, all_raw_records()) if scope == "merchant" else [raw]
+    _save(lambda: manual_edits.append(
+        [manual_edits.build_edit(r, scope=scope, primary=primary, detailed=detailed, note=note,
+                                 source="ui-review") for r in sources]), done)
 
 
 def _save(write, done: str) -> None:

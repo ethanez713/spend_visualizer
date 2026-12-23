@@ -12,6 +12,8 @@ from itertools import combinations
 import pandas as pd
 
 import manual_edits
+from enrich import merchant_dims
+from ingest.normalize import normalize_one
 
 ACTION = "merchant_alias"
 GENERIC_WORDS = frozenset({"the", "cafe", "coffee", "restaurant", "bar", "grill", "hotel", "market",
@@ -63,7 +65,14 @@ def candidates(df: pd.DataFrame, decided: set[frozenset[str]]) -> list[dict]:
 
 def live(entries: list[dict]) -> list[dict]:
     revoked = {e.get("revokes") for e in entries if e.get("action") == "revoke"}
-    return [e for e in entries if e.get("action") == ACTION and e.get("id") not in revoked]
+    return [e for e in entries if e.get("action") == ACTION and e.get("id") not in revoked
+            and _is_decision(e.get("match"), e.get("set"))]
+
+
+def _is_decision(match, chosen) -> bool:
+    return (isinstance(match, dict) and isinstance(match.get("merchant_id"), str)
+            and isinstance(chosen, dict)
+            and (isinstance(chosen.get("into"), str) or isinstance(chosen.get("distinct"), str)))
 
 
 def rejected_pairs(entries: list[dict]) -> set[frozenset[str]]:
@@ -88,6 +97,28 @@ def resolve(entries: list[dict]) -> dict[str, tuple[str, str]]:
         else:
             resolved[start] = (current, name)
     return resolved
+
+
+def representatives(record: dict, records: list[dict]) -> list[dict]:
+    """``record`` plus one raw record for each merchant merged with its own. A rule matches
+    Plaid's merchant, so covering a merged merchant takes one rule per record returned."""
+    aliases = resolve(load_entries())
+    if not aliases:
+        return [record]
+
+    def kept_id(r: dict) -> tuple[str, str]:
+        own = merchant_dims(normalize_one(r))["id"]
+        return own, aliases.get(own, (own, ""))[0]
+
+    own, target = kept_id(record)
+    found = {own: record}
+    for r in records:
+        if not (r.get("merchant_entity_id") or r.get("merchant_name")):
+            continue
+        merchant, kept = kept_id(r)
+        if kept == target:
+            found.setdefault(merchant, r)
+    return list(found.values())
 
 
 def load_entries() -> list[dict]:

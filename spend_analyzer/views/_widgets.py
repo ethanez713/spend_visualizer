@@ -7,9 +7,10 @@ import streamlit as st
 from budget_model import explain as explain_budget_model
 import corrections as corr
 import manual_edits
+import merchant_merge
 import rules_bridge
 import state
-from viz import (PROVENANCE_BADGES, blank_if_missing, category_pair, humanize_atom, md_text, money_cents, money_md, plural,
+from viz import (PROVENANCE_BADGES, blank_if_missing, category_pair, humanize_atom, md_code, md_text, money_cents, money_md, net_amount, plural,
                  provenance_why, rows_key, table_height)
 
 # Columns shown in a raw transaction-detail table.
@@ -264,25 +265,24 @@ def recategorize_form(*, row, key: str, default_scope: str = "transaction") -> N
         st.rerun()
 
 
-def _description_rule(raw: dict, detailed: str, key: str) -> tuple[str, int]:
-    """The phrase input and a live preview of what a rule on it would cover.
+def _detailed(raw: dict) -> str | None:
+    return (raw.get("personal_finance_category") or {}).get("detailed")
 
-    Returns (phrase, rows whose category the rule would change). The preview is the
-    point of the control: a phrase one token too short sweeps in other payees, and
-    that is visible here before anything is saved.
+
+def _description_rule(raw: dict, detailed: str, key: str) -> str:
+    """The phrase input, with a live preview of what a rule on it would cover: a phrase one
+    token too short sweeps in other payees, and that shows here before anything is saved.
     """
     default = manual_edits.normalize_phrase(raw.get("name") or raw.get("merchant_name") or "")
     phrase = st.text_input(
         "Description contains", value=default, key=f"rc_ph_{key}",
         help="Matched as whole words, ignoring case, digits and punctuation. "
              "Applies to past and future transactions.")
-    hits = manual_edits.description_matches(
-        list(_raw_index(manual_edits.archive_sig()).values()), phrase)
+    hits = manual_edits.description_matches(all_raw_records(), phrase)
     if not hits:
         st.caption("No transaction matches. Use at least four letters from the description.")
-        return phrase, 0
-    cat = lambda r: (r.get("personal_finance_category") or {}).get("detailed")  # noqa: E731
-    changing = [r for r in hits if cat(r) != detailed]
+        return phrase
+    changing = [r for r in hits if _detailed(r) != detailed]
     payees = {manual_edits.normalize_phrase(r.get("merchant_name") or r.get("name") or "")
               for r in hits}
     st.caption(f"{len(hits)} transactions match across {len(payees)} "
@@ -293,12 +293,12 @@ def _description_rule(raw: dict, detailed: str, key: str) -> tuple[str, int]:
         "Amount": r.get("amount"),
         "Description": r.get("name"),
         "Merchant": r.get("merchant_name") or "",
-        "Current category": humanize_atom(cat(r)).capitalize(),
-        "Changes": cat(r) != detailed,
+        "Current category": humanize_atom(_detailed(r)).capitalize(),
+        "Changes": _detailed(r) != detailed,
     } for r in hits]).sort_values("Date", ascending=False)
     st.dataframe(preview.style.format({"Amount": money_cents}), hide_index=True,
                  width="stretch", height=table_height(len(preview), 8))
-    return phrase, len(changing)
+    return phrase
 
 
 def correction_form(*, scope: str, original: dict, target: dict, key: str,

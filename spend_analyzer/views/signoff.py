@@ -114,7 +114,7 @@ def _grid(rows: pd.DataFrame, history: dict, edits_by_id: dict) -> pd.DataFrame:
         "person": rows["person"].fillna(""),
         "date": rows["date_resolved"].astype(str),
         "description": rows["merchant"].fillna(rows["name"]).fillna(""),
-        "amount": rows["display_amount"].astype(float),
+        "amount": rows["amount"].astype(float),
         "account": rows["account_name"].fillna(""),
         "category": rows["budget_cat"].map(signoff.category_label),
         "note": rows["budget_note"].fillna(""),
@@ -135,7 +135,7 @@ def _block(label: str, rows: pd.DataFrame, df: pd.DataFrame, history: dict,
     grid_key = rows_key(key, grid["transaction_id"], grid["category"], grid["note"])
     with st.container(border=True):
         st.markdown(f"**{md_text(label)}** · {plural(len(rows), 'row')} · "
-                    f"{money_md(float(rows['display_amount'].sum()))}")
+                    f"{money_md(float(rows['amount'].sum()))}")
         if label == CHANGED_GROUP:
             st.caption("You signed these off under the category in Was; a rule or a re-audit "
                        "has moved them since. Sign off to accept where they are now.")
@@ -294,8 +294,8 @@ def _offers(df: pd.DataFrame, current: list[dict], categories: dict) -> None:
         if record is None:
             del offers[merchant]
             continue
-        rule = signoff.build_rule(record, offer["category"])
-        moves = signoff.rule_preview(rule, current, all_raw_records(), categories)
+        rules = signoff.merchant_rules(record, all_raw_records(), offer["category"])
+        moves = signoff.rule_preview(rules, current, all_raw_records(), categories)
         key = f"so_offer_{offer['transaction_id']}"
         with st.container(border=True):
             st.markdown(f"Make **{md_text(offer['category'])}** the default for "
@@ -308,7 +308,7 @@ def _offers(df: pd.DataFrame, current: list[dict], categories: dict) -> None:
                     _preview(df, moves)
             c = st.columns([1, 1, 6])
             if c[0].button("Yes", key=f"{key}_yes", type="primary", width="stretch"):
-                _write([rule], f"{offer['merchant']} now defaults to {offer['category']}.",
+                _write(rules, f"{md_text(offer['merchant'])} now defaults to {md_text(offer['category'])}.",
                        saved=lambda m=merchant: offers.pop(m))
             if c[1].button("No", key=f"{key}_no", width="stretch"):
                 del offers[merchant]
@@ -356,11 +356,11 @@ def _own_rule(rule: dict, here: int, current: list[dict], categories: dict,
         choice = c[0].selectbox("Category", options, index=options.index(now) if now in options else 0,
                                 key=f"{key}_cat", label_visibility="collapsed")
         if choice != now:
-            moves = signoff.rule_preview(signoff.retarget(rule, choice), current,
+            moves = signoff.rule_preview([signoff.retarget(rule, choice)], current,
                                          all_raw_records(), categories, retire=rule["id"])
             st.caption(f"Pointing it at {md_text(choice)} moves {len(moves)} rows.")
         if c[1].button("Change", key=f"{key}_change", disabled=choice == now, width="stretch"):
-            _write([signoff.retarget(rule, choice)], f"Rule now sets {choice}.", revoke=rule["id"])
+            _write([signoff.retarget(rule, choice)], f"Rule now sets {md_text(choice)}.", revoke=rule["id"])
         if c[2].button("Delete", key=f"{key}_delete", width="stretch"):
             try:
                 manual_edits.revoke(rule["id"], note="deleted from Review")
@@ -383,10 +383,10 @@ def _suggestions(df: pd.DataFrame, current: list[dict], categories: dict) -> Non
             record = raw_record(s["transaction_id"])
             if record is None:
                 continue
-            rule = signoff.build_rule(record, s["category"])
-            moves = signoff.rule_preview(rule, current, all_raw_records(), categories)
+            rules = signoff.merchant_rules(record, all_raw_records(), s["category"])
+            moves = signoff.rule_preview(rules, current, all_raw_records(), categories)
             c = st.columns([6, 2])
             c[0].markdown(f"**{md_text(s['merchant'])}** → {md_text(s['category'])} · moved by "
                           f"hand {s['edits']} times · the rule would move {len(moves)} more rows")
             if c[1].button("Make rule", key=f"so_suggest_{s['transaction_id']}", width="stretch"):
-                _write([rule], f"{s['merchant']} now defaults to {s['category']}.")
+                _write(rules, f"{md_text(s['merchant'])} now defaults to {md_text(s['category'])}.")
