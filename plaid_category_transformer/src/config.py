@@ -1,12 +1,8 @@
-"""All editable categorization policy — the ONE file to touch when changing rules.
+"""All public categorization policy — the ONE file to touch when changing generic rules.
 
 Everything that decides *which rows get audited*, *what the deterministic rules do*, and
-*how the LLM stage is configured* lives here as plain, readable data. Execution logic
-lives in the other modules:
-  - ``rules.py``       consumes the hardcoded rule tables below (first match wins).
-  - ``schema.py``      consumes ``AUDIT_CONFIDENCE_LEVELS`` to pick rows.
-  - ``llm.py``         consumes the ``LLM_*`` knobs.
-  - ``transformer.py`` consumes ``REQUIRE_HIGH_LLM_TO_OVERRIDE_TRUSTED``.
+*how the LLM stage is configured* lives here as plain, readable data. Rules naming your own
+merchants go in the data root instead (``personal_rules.py``).
 
 Categories must use exact ``(primary, detailed)`` strings from the vendored PFC taxonomy
 (``pfc_taxonomy.csv``); any rule whose pair isn't valid is dropped at apply time and
@@ -15,6 +11,9 @@ caught by ``tests/test_rules.py`` / ``tests/test_config.py``.
 The companion taxonomy file ``pfc_taxonomy.csv`` is the menu of legal categories.
 """
 from __future__ import annotations
+
+from .paths import DATA_ROOT
+from .personal_rules import load_personal_rules, rules_path
 
 # Plaid stamps every category with a confidence_level. We re-audit ALL of them: even
 # HIGH/VERY_HIGH rows have been observed wrong (e.g. Capital One Travel flights, 'COT*FLT',
@@ -127,9 +126,8 @@ WEBSITE_RULES: list[tuple[str, tuple[str, str], str]] = [
 # so 'lime' can't hit 'sublime') against merchant_name + name + original_description. A
 # single keyword is the weakest signal (it can name a sub-brand, e.g. 'lyft' on a bikeshare
 # charge), so single-keyword rules are "flag". A fully-qualified, distinctive merchant
-# PHRASE (matched as one contiguous token run) is unambiguous, so it MAY be "auto" — add
-# your own such rules locally (none ship by default; personal/local merchants stay out of
-# the public defaults — keep them in your private config).
+# PHRASE (matched as one contiguous token run) is unambiguous, so it MAY be "auto" (none ship
+# by default; personal and local merchants go in personal_rules.json).
 KEYWORD_RULES: list[tuple[str, tuple[str, str], str]] = [
     ("uber",      ("TRANSPORTATION", "TRANSPORTATION_TAXIS_AND_RIDE_SHARES"), "flag"),
     ("lyft",      ("TRANSPORTATION", "TRANSPORTATION_TAXIS_AND_RIDE_SHARES"), "flag"),
@@ -141,50 +139,11 @@ KEYWORD_RULES: list[tuple[str, tuple[str, str], str]] = [
 ]
 
 
-# Personal / local-merchant rules (e.g. a neighborhood co-op) reveal where you live
-# and aren't useful to anyone else, so they live under the DATA ROOT, never in this
-# committed file. Optional JSON at
-#   <data_root>/plaid_category_transformer/config/personal_rules.json
-# extends the generic tables above. Shape (trust is "auto" | "flag"):
-#   {"pos_prefix": [["COT*XYZ", ["TRAVEL", "TRAVEL_FLIGHTS"], "auto"]],
-#    "website":    [["example.com", ["SHOPPING", "..."], "flag"]],
-#    "keyword":    [["main street co-op",
-#                    ["FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"], "auto"]]}
-# Personal rules are PREPENDED (first-match-wins, so your local knowledge takes
-# precedence); any rule with an invalid taxonomy pair is dropped at apply time, same
-# as the built-ins. Missing/malformed file → no-op (fail soft), so a fresh clone with
-# no data root still runs on the generic rules alone.
-def _load_personal_rules() -> dict[str, list]:
-    import json
-    from .paths import DATA_ROOT
-
-    out: dict[str, list] = {"pos_prefix": [], "website": [], "keyword": []}
-    path = DATA_ROOT / "plaid_category_transformer" / "config" / "personal_rules.json"
-    if not path.is_file():
-        return out
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return out
-    # json.loads accepts `null`, `[]` and bare scalars, none of which have .get —
-    # and this runs at import time, so an unguarded AttributeError here takes down
-    # every module that imports config.
-    if not isinstance(data, dict):
-        return out
-    for key in out:
-        for entry in data.get(key, []) or []:
-            try:
-                pattern, (primary, detailed), trust = entry
-            except (ValueError, TypeError):
-                continue
-            out[key].append((pattern, (primary, detailed), trust))
-    return out
-
-
-_PERSONAL_RULES = _load_personal_rules()
-POS_PREFIX_RULES = _PERSONAL_RULES["pos_prefix"] + POS_PREFIX_RULES
-WEBSITE_RULES = _PERSONAL_RULES["website"] + WEBSITE_RULES
-KEYWORD_RULES = _PERSONAL_RULES["keyword"] + KEYWORD_RULES
+# Personal rules come first: the first match wins, so local knowledge takes precedence.
+PERSONAL_RULES = load_personal_rules(rules_path(DATA_ROOT))
+POS_PREFIX_RULES = PERSONAL_RULES["pos_prefix"] + POS_PREFIX_RULES
+WEBSITE_RULES = PERSONAL_RULES["website"] + WEBSITE_RULES
+KEYWORD_RULES = PERSONAL_RULES["keyword"] + KEYWORD_RULES
 
 
 # Whether the local-LLM review stage runs by DEFAULT (no CLI flag given). Turned OFF after

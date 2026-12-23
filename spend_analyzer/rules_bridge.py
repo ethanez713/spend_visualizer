@@ -91,23 +91,6 @@ def tables_sig() -> tuple:
     return tuple(sig)
 
 
-def _personal_patterns() -> set[tuple[str, str]]:
-    """(kind, pattern) pairs from the data-root personal overlay (fail-soft)."""
-    path = DATA_ROOT / "plaid_category_transformer" / "config" / "personal_rules.json"
-    out: set[tuple[str, str]] = set()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return out
-    if not isinstance(data, dict):  # json.loads accepts null/[]/scalars too
-        return out
-    for kind in ("pos_prefix", "website", "keyword"):
-        for entry in data.get(kind, []) or []:
-            if entry:
-                out.add((kind, str(entry[0])))
-    return out
-
-
 def transformer_rules() -> list[dict]:
     """The mechanical pattern tables, flattened for display.
 
@@ -115,13 +98,13 @@ def transformer_rules() -> list[dict]:
     provenance), pattern, primary, detailed, trust, origin (built-in | personal).
     """
     t_config, _ = _import_transformer()
-    personal = _personal_patterns()
     tables = (("pos_prefix", t_config.POS_PREFIX_RULES),
               ("website", t_config.WEBSITE_RULES),
               ("keyword", t_config.KEYWORD_RULES))
     out = []
     for kind, table in tables:
-        for pattern, (primary, detailed), trust in table:
+        for rule in table:
+            pattern, (primary, detailed), trust = rule
             out.append({
                 "kind": kind,
                 "rule_id": _RULE_ID[kind](pattern),
@@ -129,7 +112,7 @@ def transformer_rules() -> list[dict]:
                 "primary": primary,
                 "detailed": detailed,
                 "trust": trust,
-                "origin": "personal" if (kind, pattern) in personal else "built-in",
+                "origin": "personal" if rule in t_config.PERSONAL_RULES[kind] else "built-in",
             })
     return out
 

@@ -6,9 +6,16 @@ offline. File I/O (memory, logs, output) is redirected to ``tmp_path``.
 """
 from __future__ import annotations
 
+import os
+import tempfile
+
 import pytest
 
-from src.llm import CategoryDecision
+# Importing src.config reads the data root's personal rules, which would change results on a
+# machine that has some.
+os.environ["SPEND_VISUALIZER_DATA"] = tempfile.mkdtemp(prefix="transformer-tests-")
+
+from src.llm import CategoryDecision  # noqa: E402
 
 
 @pytest.fixture
