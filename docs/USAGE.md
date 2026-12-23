@@ -30,7 +30,8 @@ store (Drive). Run whichever apply:
 cd plaid_category_transformer
 ./.venv/bin/python categorize.py --review        # adjudicate Claude's flags: accept / reject / re-pick
 ./.venv/bin/python categorize.py --edit          # one-off manual fix (sticky intent), applied now
-# systemic rule update: paste the audit's proposed rules into src/config.py, then:
+# systemic rule update: add the audit's proposed rules to personal_rules.json
+# (<data root>/plaid_category_transformer/config/), then:
 ./.venv/bin/python categorize.py --full          # re-categorize everything with the new rules
 ```
 

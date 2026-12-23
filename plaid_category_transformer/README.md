@@ -97,7 +97,7 @@ Semantics:
 - the manual stage **never** touches merchant memory or the `config.py` rules. Instead,
   run **`analyze_edits.py`** occasionally: it mines the accumulated log (each intent
   snapshots the row's signals and what the machines believed at edit time) for
-  rule-promotion candidates (paste-ready `config.py` snippets), rule-demotion candidates
+  rule-promotion candidates (ready for `personal_rules.json`), rule-demotion candidates
   (rules humans keep overriding), an LLM scorecard, and Plaid-confidence stats — so rule
   changes stay periodic, targeted, and human-made.
 

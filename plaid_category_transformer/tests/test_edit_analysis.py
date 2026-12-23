@@ -4,6 +4,9 @@ Pure-data tests over ``mine``/``report_markdown`` with intents built the same wa
 UI/CLI build them (via ``build_intent``), so the analysis is tested against the real
 log format.
 """
+import json
+
+from src import rules
 from src.edit_analysis import mine, report_markdown
 from src.manual import build_intent, build_revoke
 from src.schema import set_provenance, set_review_flag
@@ -23,9 +26,25 @@ def given_repeated_consistent_edits_when_mined_then_merchant_promoted(make_recor
     assert [c["merchant"] for c in m["promote"]] == ["blue bottle coffee"]
     assert m["promote"][0]["count"] == 2
     assert m["conflicted"] == []
-    # the report carries a paste-ready config rule for it
-    assert '("bluebottlecoffee.com", ("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE")' \
+    assert '["bluebottlecoffee.com", ["FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE"], "flag"]' \
         in report_markdown([a, b])
+
+
+def given_merchant_with_punctuation_when_reported_then_the_proposed_rule_matches_it(
+        make_record, monkeypatch):
+    shop = make_record(merchant_name="Joe's Diner", website=None, merchant_entity_id=None)
+
+    report = report_markdown([_edit(shop), _edit(shop)])
+    (line,) = [line for line in report.splitlines() if line.startswith("  [")]
+    pattern, pair, trust = json.loads(line)
+    monkeypatch.setattr(rules, "KEYWORD_RULES", [(pattern, tuple(pair), trust)])
+
+    assert rules.apply_rules(shop).rule_name == "keyword:joe's diner"
+
+
+def given_rows_without_a_merchant_when_mined_then_not_promoted_as_one(make_record):
+    nameless = make_record(merchant_name=None, merchant_entity_id=None)
+    assert mine([_edit(nameless), _edit(nameless)])["promote"] == []
 
 
 def given_conflicting_edits_when_mined_then_flagged_not_promoted(make_record):

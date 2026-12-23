@@ -23,7 +23,6 @@ applied, flagged, or superseded by a manual intent.
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
 import sys
 from pathlib import Path

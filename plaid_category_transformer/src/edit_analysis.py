@@ -2,8 +2,8 @@
 
 Deliberately OUTSIDE the pipeline: nothing here runs during a categorize run, and
 nothing is changed automatically. The intended loop is: accumulate manual edits for a
-while → run ``analyze_edits.py`` → read the report → make targeted, deliberate edits to
-``config.py`` rules (or the LLM prompt / golden set). Each intent's ``snapshot`` froze
+while → run ``analyze_edits.py`` → read the report → make targeted, deliberate edits to the
+rules (your own merchants go in the data root's ``personal_rules.json``). Each intent's ``snapshot`` froze
 the row's signals AND what the machines believed at edit time, so the log doubles as a
 labeled dataset:
 
@@ -19,17 +19,21 @@ labeled dataset:
 """
 from __future__ import annotations
 
+import json
 from collections import Counter, defaultdict
 
 from .manual import resolve_intents
 from .rules import normalize_merchant
 
 
+UNKNOWN_MERCHANT = "(unknown)"
+
+
 def _merchant_label(it: dict) -> str:
     """A stable grouping key for the merchant behind an intent (name over entity id)."""
     snap = it.get("snapshot") or {}
     name = snap.get("merchant_name") or ""
-    return normalize_merchant(name) or snap.get("merchant_entity_id") or "(unknown)"
+    return normalize_merchant(name) or snap.get("merchant_entity_id") or UNKNOWN_MERCHANT
 
 
 def _target(it: dict) -> tuple[str, str]:
@@ -53,12 +57,13 @@ def mine(entries: list[dict], *, min_count: int = 2) -> dict:
     promote, conflicted = [], []
     for merchant, its in sorted(by_merchant.items()):
         targets = Counter(_target(i) for i in its)
-        if len(its) < min_count:
+        if len(its) < min_count or merchant == UNKNOWN_MERCHANT:
             continue
         if len(targets) == 1:
+            snap = its[0].get("snapshot") or {}
             promote.append({"merchant": merchant, "count": len(its),
-                            "target": its[0]["set"],
-                            "website": (its[0].get("snapshot") or {}).get("website")})
+                            "target": its[0]["set"], "website": snap.get("website"),
+                            "name": (snap.get("merchant_name") or "").lower()})
         else:
             conflicted.append({"merchant": merchant,
                                "targets": {f"{p}/{d}": n for (p, d), n in targets.items()}})
@@ -112,16 +117,12 @@ def report_markdown(entries: list[dict], *, min_count: int = 2) -> str:
         t = c["target"]
         L.append(f"- **{c['merchant']}** — fixed {c['count']}× to "
                  f"`{t['primary']}/{t['detailed']}`. One merchant-scope intent "
-                 "(UI/`--edit`) makes it permanent; or paste a rule:")
-        L.append("")
-        L.append("  ```python")
-        if c.get("website"):
-            L.append("  # config.py → WEBSITE_RULES")
-            L.append(f'  ("{c["website"]}", ("{t["primary"]}", "{t["detailed"]}"), "flag"),')
-        else:
-            L.append("  # config.py → KEYWORD_RULES (refine the keyword if too broad)")
-            L.append(f'  ("{c["merchant"]}", ("{t["primary"]}", "{t["detailed"]}"), "flag"),')
-        L.append("  ```")
+                 "(UI/`--edit`) makes it permanent.")
+        table, pattern = (("website", c["website"]) if c["website"] else ("keyword", c["name"]))
+        if pattern:
+            rule = json.dumps([pattern, [t["primary"], t["detailed"]], "flag"])
+            L += [f"  Or add to `{table}` in the data root's `personal_rules.json`:", "",
+                  "  ```json", f"  {rule}", "  ```"]
     L.append("")
 
     if m["conflicted"]:
