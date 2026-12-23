@@ -158,7 +158,7 @@ def load_cursors() -> dict:
     return _load_json(CURSORS_FILE, {})
 
 
-def save_cursor(item_id: str, cursor: str):
+def save_cursor(item_id: str, cursor: str | None):
     cursors = load_cursors()
     cursors[item_id] = cursor
     _save_json(CURSORS_FILE, cursors)
@@ -234,4 +234,5 @@ def save_raw_store(store: dict, preset: int = ARCHIVE_PRESET):
         for r in rows:
             f.write(json.dumps(r, default=_json_default, ensure_ascii=False))
             f.write("\n")
+    os.chmod(tmp, 0o600)
     tmp.replace(RAW_FILE)  # atomic

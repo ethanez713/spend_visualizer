@@ -93,6 +93,11 @@ def given_no_archive_when_load_raw_store_then_empty(state):
     assert load_raw_store() == {}
 
 
+def given_store_when_saved_then_archive_is_owner_only(state, permissive_umask):
+    save_raw_store({"t1": {"transaction_id": "t1", "date": "2026-01-01"}})
+    assert oct(state.raw.stat().st_mode & 0o777) == "0o600"
+
+
 def given_checkpoint_preset_when_saved_then_still_reloads(state):
     """A cheap checkpoint is only worth anything if a crashed run can reload it."""
     store = {"t1": {"transaction_id": "t1", "date": "2026-01-01", "amount": 9.0}}

@@ -112,3 +112,8 @@ def given_formula_like_name_when_write_csv_then_escaped_on_disk(state, make_txn)
     _, rows = _read_csv(state.csv)
     assert rows[0]["name"] == "'=2+5"      # text neutralized
     assert rows[0]["amount"] == "-50.0"    # negative amount stays a number
+
+
+def given_store_when_write_csv_then_owner_only(state, make_txn, permissive_umask):
+    write_csv({"t": make_txn()}, ACCOUNT_META)
+    assert oct(state.csv.stat().st_mode & 0o777) == "0o600"

@@ -4,6 +4,7 @@ The `state` fixture redirects every module-global file path (tokens, cursors,
 CSV, raw archive) into a per-test tmp dir, so a test can never read or clobber
 the real local state / output files.
 """
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -36,6 +37,14 @@ def state(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch_transactions, "CSV_FILE", paths.csv)
     monkeypatch.setattr(fetch_transactions, "RAW_FILE", paths.raw)
     return paths
+
+
+@pytest.fixture
+def permissive_umask():
+    """The common 022, under which a file is world-readable unless the code restricts it."""
+    previous = os.umask(0o022)
+    yield
+    os.umask(previous)
 
 
 @pytest.fixture
