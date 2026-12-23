@@ -10,8 +10,8 @@ The shape of the deployment:
   it is reached over the tailnet via `tailscale serve` (HTTPS), never the public
   internet. Login = being on the tailnet; the app itself has no auth code.
 - **Data** — `finance-daily.timer` runs `bin/finance-daily.sh` each morning:
-  `run.py --no-ui --no-llm --push-data --no-sheet` (fetch → deterministic-rules categorize
-  → Drive push → git push of the data repo). The ~30-day overfetch safety net
+  `run.py --no-ui --no-llm --push-data --no-sheet --no-sheet-sync` (fetch →
+  deterministic-rules categorize → Drive push → git push of the data repo). The ~30-day overfetch safety net
   self-triggers inside the fetch — one timer covers both cadences. Deep review is
   the occasional desktop Claude audit ritual (RUNBOOK §12); both machines rebase
   onto the Drive head at run start, so neither clobbers the other.
@@ -48,5 +48,5 @@ the network, or live data.
 ## Security posture
 
 Follows the global baseline. Units are user-level (no root); the UI never binds
-a non-loopback address; the only new egress is the explicit `--push-data` git
+a non-loopback address; the only new egress is the `--push-data` git
 push, authenticated by a deploy key scoped to the single private data repo.

@@ -8,6 +8,7 @@ from __future__ import annotations
 import configparser
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -87,7 +88,8 @@ def given_daily_wrapper_then_flags_match_the_server_contract():
     for flag in ("--no-ui", "--no-llm", "--push-data"):
         assert flag in text
     assert "--no-drive" not in text               # Drive push stays ON
-    assert "--no-sheet" in text                   # else a new Google Sheet every day
+    command = text.splitlines()[-1].split()
+    assert {"--no-sheet", "--no-sheet-sync"} <= set(command)  # Sheets are the desktop's job
     # Server is rules-only and FINAL: never enable the local LLM, and never --llm-defer —
     # the latter would leave rows perpetually LLM-pending (no desktop LLM run exists now;
     # deep review is the desktop Claude audit ritual). "--llm" is a substring of both
@@ -95,11 +97,14 @@ def given_daily_wrapper_then_flags_match_the_server_contract():
     assert "--llm" not in text
 
 
-def given_daily_wrapper_flags_then_pipeline_still_defines_them():
-    pipeline = (REPO / "finance_pipeline" / "src" / "pipeline.py").read_text()
-    for flag in ("--no-ui", "--no-llm", "--push-data"):
-        assert f'"{flag}"' in pipeline, \
-            f"{flag} used by finance-daily.sh but gone from pipeline.py"
+def given_daily_wrapper_command_then_the_pipeline_accepts_it():
+    command = (DEPLOY / "bin" / "finance-daily.sh").read_text().splitlines()[-1]
+    flags = command.split("run.py", 1)[1].split()
+    proc = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; from src.pipeline import parse_args; parse_args(sys.argv[1:])", *flags],
+        cwd=REPO / "finance_pipeline", capture_output=True, text=True)
+    assert flags and proc.returncode == 0, proc.stderr
 
 
 def given_alert_script_when_run_with_tmp_data_root_then_failure_logged(tmp_path):
