@@ -1,6 +1,8 @@
 """Reusable UI fragments: recategorize/correction forms, transaction table, hide button."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pandas as pd
 import streamlit as st
 
@@ -262,12 +264,25 @@ def recategorize_form(*, row, key: str, default_scope: str = "transaction") -> N
             if all(_detailed(r) == d for r in manual_edits.covered_records(edits, records)):
                 st.warning("Everything this covers already has that category. Nothing to save.")
                 return
-            manual_edits.append(edits)
         except (ValueError, OSError) as e:
-            st.error(f"Could not save the edit: {e}")
+            st.error(f"Could not save: {e}")
             return
-        st.toast(f"Override saved: {humanize_atom(d)}. Revoke it from Overrides.")
-        st.rerun()
+        save_and_rerun(lambda: manual_edits.append(edits),
+                       f"Override saved: {humanize_atom(d)}. Revoke it from Overrides.")
+
+
+def save_and_rerun(write: Callable[[], object], done: str, *, after: Callable[[], object] | None = None) -> None:
+    """Run a write to the edit log. On success confirm it and rerun, so every figure on the
+    page includes it; on failure say why and leave the form as it was."""
+    try:
+        write()
+    except (ValueError, OSError) as e:
+        st.error(f"Could not save: {e}")
+        return
+    if after:
+        after()
+    st.toast(done)
+    st.rerun()
 
 
 def _detailed(raw: dict) -> str | None:

@@ -8,6 +8,7 @@ needs an answer.
 """
 from __future__ import annotations
 
+import functools
 import pandas as pd
 import streamlit as st
 
@@ -18,7 +19,7 @@ from budget_model import explain as explain_budget_model, load_budget_model
 from budget_table import known_categories
 from config_io import Budget
 from viz import md_text, money_cents, money_md, plural, provenance_why, rows_key, table_height
-from views._widgets import all_raw_records, raw_record
+from views._widgets import all_raw_records, raw_record, save_and_rerun
 
 CHANGED_GROUP = "Changed since you signed off"
 DECIDE_GROUP = "Needs a budget decision"
@@ -231,14 +232,9 @@ def _baseline_panel(df: pd.DataFrame) -> None:
         st.caption(f"{len(covered)} transactions went out in the monthly Sheets, which you "
                    "reviewed there. Mark them signed off so this list starts after them.")
         if st.button(f"Mark {len(covered)} rows as signed off", key="so_baseline", type="primary"):
-            try:
-                signoff.append([signoff.build_signoff(
-                    covered, note="the rows the Google Sheets covered", source="ui-baseline")])
-            except (ValueError, OSError) as e:
-                st.error(f"Could not save: {e}")
-                return
-            st.toast(f"Signed off {len(covered)} rows.")
-            st.rerun()
+            save_and_rerun(lambda: signoff.append([signoff.build_signoff(
+                covered, note="the rows the Google Sheets covered", source="ui-baseline")]),
+                f"Signed off {len(covered)} rows.")
 
 
 def _recent(entries: list[dict], limit: int = 5) -> None:
@@ -254,13 +250,8 @@ def _recent(entries: list[dict], limit: int = 5) -> None:
             c[0].caption(f"{entry.get('created_at', '')} · {n} rows"
                          + (f" · {md_text(entry['note'])}" if entry.get("note") else ""))
             if c[1].button("Undo", key=f"so_undo_{entry['id']}"):
-                try:
-                    manual_edits.revoke(entry["id"], note="sign-off undone")
-                except (ValueError, OSError) as e:
-                    st.error(f"Could not undo: {e}")
-                    return
-                st.toast("Sign-off undone; its rows are back in review.")
-                st.rerun()
+                save_and_rerun(functools.partial(manual_edits.revoke, entry["id"], note="sign-off undone"),
+                               "Sign-off undone; its rows are back in review.")
 
 
 def _preview(df: pd.DataFrame, ids: list[str]) -> None:
@@ -273,17 +264,12 @@ def _preview(df: pd.DataFrame, ids: list[str]) -> None:
 
 
 def _write(intents: list[dict], done: str, *, revoke: str | None = None, saved=None) -> None:
-    try:
+    def write() -> None:
         signoff.append(intents)
         if revoke:
             manual_edits.revoke(revoke, note="replaced from Review")
-    except (ValueError, OSError) as e:
-        st.error(f"Could not save: {e}")
-        return
-    st.toast(done)
-    if saved:
-        saved()
-    st.rerun()
+
+    save_and_rerun(write, done, after=saved)
 
 
 def _offers(df: pd.DataFrame, current: list[dict], categories: dict) -> None:
@@ -362,13 +348,8 @@ def _own_rule(rule: dict, here: int, current: list[dict], categories: dict,
         if c[1].button("Change", key=f"{key}_change", disabled=choice == now, width="stretch"):
             _write([signoff.retarget(rule, choice)], f"Rule now sets {md_text(choice)}.", revoke=rule["id"])
         if c[2].button("Delete", key=f"{key}_delete", width="stretch"):
-            try:
-                manual_edits.revoke(rule["id"], note="deleted from Review")
-            except (ValueError, OSError) as e:
-                st.error(f"Could not delete: {e}")
-                return
-            st.toast("Rule deleted; its rows fall back to the budget model.")
-            st.rerun()
+            save_and_rerun(lambda: manual_edits.revoke(rule["id"], note="deleted from Review"),
+                           "Rule deleted; its rows fall back to the budget model.")
 
 
 def _suggestions(df: pd.DataFrame, current: list[dict], categories: dict) -> None:

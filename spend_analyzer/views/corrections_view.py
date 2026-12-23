@@ -9,6 +9,7 @@ Two very different things live here, in deliberate visual order:
 """
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import pandas as pd
@@ -19,7 +20,7 @@ import corrections as corr
 import manual_edits
 import merchant_merge
 from viz import category_pair, md_text, money_cents, plural, sanitize_for_csv, table_height
-from views._widgets import all_raw_records, raw_record
+from views._widgets import all_raw_records, raw_record, save_and_rerun
 
 
 def render() -> None:
@@ -120,8 +121,7 @@ def _render_budget_edits() -> None:
                      f"covers {plural(row['rows covered'], 'row')}"
                      + (f" — {md_text(e['note'])}" if e.get("note") else ""))
             if c2.button("Revoke", key=f"revoke_budget_{e['id']}"):
-                manual_edits.revoke(e["id"])
-                st.rerun()
+                save_and_rerun(functools.partial(manual_edits.revoke, e["id"]), "Revoked.")
 
 
 def _render_merchant_merges() -> None:
@@ -140,8 +140,7 @@ def _render_merchant_merges() -> None:
         c1.write(f"`{absorbed}` merged into **{md_text(chosen['name'])}**" if "into" in chosen
                  else f"`{absorbed}` and `{chosen['distinct']}` are not the same")
         if c2.button("Revoke", key=f"revoke_merge_{e['id']}"):
-            manual_edits.revoke(e["id"])
-            st.rerun()
+            save_and_rerun(functools.partial(manual_edits.revoke, e["id"]), "Revoked.")
 
 
 def _target(it: dict) -> str:
@@ -172,8 +171,7 @@ def _revoke_list(items: list[dict], rows: list[dict]) -> None:
                  f"{row['→ category']} · covers {plural(row['rows covered'], 'row')}"
                  + (f" — {md_text(it['note'])}" if it.get("note") else ""))
         if c2.button("Revoke", key=f"revoke_{it['id']}"):
-            manual_edits.revoke(it["id"])
-            st.rerun()
+            save_and_rerun(functools.partial(manual_edits.revoke, it["id"]), "Revoked.")
 
 
 def _render_triage_notes() -> None:

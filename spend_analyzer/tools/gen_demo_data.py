@@ -280,10 +280,10 @@ def generate(out: Path, months: int, seed: int) -> Path:
         }
     }
     (cfg / "accounts.yaml").write_text(yaml.safe_dump(accounts, sort_keys=False), encoding="utf-8")
-    budget = {"period": "monthly", "goals": {
-        "Groceries": 650, "Dining Out": 480, "Transportation": 260, "Merchandise": 380,
-        "Entertainment": 60, "Personal Care": 120, "Utilities": 300, "Rent": 2100,
-        "Healthcare": 180, "Travel": 350, "Services": 150,
+    budget = {"goals": {
+        "Groceries": 1300, "Dining Out": 700, "Transportation": 600, "Merchandise": 1000,
+        "Entertainment": 100, "Utilities": 550, "Rent": 2100, "Healthcare": 350,
+        "Travel": 650, "Other": 250,
     }}
     (cfg / "budget.yaml").write_text(yaml.safe_dump(budget, sort_keys=False), encoding="utf-8")
 

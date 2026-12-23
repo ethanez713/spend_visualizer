@@ -56,9 +56,9 @@ def test_viz_helpers():
 
 
 def test_csv_formula_injection_guarded():
-    df = pd.DataFrame({"name": ["=cmd()", "+1", "safe", "-2"]})
+    df = pd.DataFrame({"name": ["=cmd()", "+1", "safe", "-2", "@x", "\tx", "\rx"]})
     out = sanitize_for_csv(df)
-    assert list(out["name"]) == ["'=cmd()", "'+1", "safe", "'-2"]
+    assert list(out["name"]) == ["'=cmd()", "'+1", "safe", "'-2", "'@x", "'\tx", "'\rx"]
 
 
 def test_style_table_counts_not_money():

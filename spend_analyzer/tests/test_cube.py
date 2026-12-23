@@ -4,6 +4,9 @@ import pytest
 
 from cube import CATEGORY_LEVELS, Cube, GroupingSpec
 from data import build_cube
+from enrich import enrich
+from ingest.normalize import normalize_one
+from taxonomy import load_taxonomy
 
 
 @pytest.fixture(scope="module")
@@ -30,14 +33,13 @@ def test_no_double_count_along_any_grouping(built):
         assert g["spend"].sum() == pytest.approx(grand, abs=0.01), col
 
 
-def test_cc_payments_excluded_mortgage_kept(built):
-    df = built.df
-    cc = df[df["pfc_detailed"] == "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"]
-    if len(cc):
-        assert (cc["flow"] == "excluded").all()
-    mort = df[df["pfc_detailed"] == "LOAN_PAYMENTS_MORTGAGE_PAYMENT"]
-    if len(mort):
-        assert (mort["flow"] == "spend").all()
+def test_cc_payments_excluded_mortgage_kept():
+    def flow(detailed):
+        raw = {"transaction_id": "t", "amount": 100.0, "date": "2026-01-05", "name": "PAYMENT",
+               "personal_finance_category": {"primary": "LOAN_PAYMENTS", "detailed": detailed}}
+        return enrich([normalize_one(raw)], load_taxonomy())["flow"].iat[0]
+    assert flow("LOAN_PAYMENTS_CREDIT_CARD_PAYMENT") == "excluded"
+    assert flow("LOAN_PAYMENTS_MORTGAGE_PAYMENT") == "spend"
 
 
 def test_spend_and_income_are_disjoint(built):

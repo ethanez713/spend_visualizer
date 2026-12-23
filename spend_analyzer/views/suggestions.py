@@ -12,7 +12,7 @@ import streamlit as st
 import manual_edits
 import merchant_merge
 from viz import category_pair, md_text, money_cents, rule_reason
-from views._widgets import all_raw_records, raw_record, recategorize_form
+from views._widgets import all_raw_records, raw_record, recategorize_form, save_and_rerun
 
 _SOURCES = {"mechanical": "a rule", "llm": "the local model", "claude": "the Claude audit"}
 
@@ -69,7 +69,7 @@ def _card(row) -> None:
                     row["review_primary"], row["review_detailed"],
                     f"accepted suggestion from {source}", "Suggestion accepted.")
         if c[1].button("Keep current", key=f"rv_keep_{tid}", width="stretch"):
-            _save(lambda: manual_edits.dismiss(raw, note=f"dismissed suggestion from {source}",
+            save_and_rerun(lambda: manual_edits.dismiss(raw, note=f"dismissed suggestion from {source}",
                                                source="ui-review"), "Kept as it is.")
         with st.expander("Pick another category"):
             recategorize_form(row=row, key=f"rv_{tid}")
@@ -77,16 +77,6 @@ def _card(row) -> None:
 
 def _decide(raw: dict, scope: str, primary: str, detailed: str, note: str, done: str) -> None:
     sources = merchant_merge.representatives(raw, all_raw_records()) if scope == "merchant" else [raw]
-    _save(lambda: manual_edits.append(
+    save_and_rerun(lambda: manual_edits.append(
         [manual_edits.build_edit(r, scope=scope, primary=primary, detailed=detailed, note=note,
                                  source="ui-review") for r in sources]), done)
-
-
-def _save(write, done: str) -> None:
-    try:
-        write()
-    except (ValueError, OSError) as e:
-        st.error(f"Could not save the decision: {e}")
-        return
-    st.toast(done)
-    st.rerun()

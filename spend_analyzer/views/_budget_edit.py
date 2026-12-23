@@ -9,7 +9,7 @@ import budget_edits
 import manual_edits
 import merchant_merge
 from viz import md_text, plural
-from views._widgets import all_raw_records, raw_record
+from views._widgets import all_raw_records, raw_record, save_and_rerun
 
 KEEP_CATEGORY = "Keep the category (note only)"
 EXCLUDE = "Not budget spending"
@@ -81,12 +81,11 @@ def _apply(rows: pd.DataFrame, scope: str, *, category, exclude: bool, note: str
             edits = [budget_edits.build_edit(r, scope=scope, category=category, exclude=exclude,
                                              note=note, phrase=phrase)
                      for r in _rule_sources(rows, scope, phrase)]
-        written = budget_edits.append_edits(edits)
     except (ValueError, OSError) as e:
-        st.error(f"Could not save the budget edit: {e}")
+        st.error(f"Could not save: {e}")
         return
-    st.toast(f"Saved {written} budget edit{'s' if written != 1 else ''}. Revoke from Overrides.")
-    st.rerun()
+    save_and_rerun(lambda: budget_edits.append_edits(edits),
+                   f"Saved {plural(len(edits), 'budget edit')}. Revoke from Overrides.")
 
 
 def _rule_sources(rows: pd.DataFrame, scope: str, phrase: str) -> list[dict]:

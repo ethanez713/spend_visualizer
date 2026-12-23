@@ -13,6 +13,7 @@ pivot before rendering:
 """
 from __future__ import annotations
 
+import functools
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -35,6 +36,7 @@ from cube import Cube, GroupingSpec
 from periods import CUSTOM, averaging_months, month_end, month_span, preset_range
 from ledger import load_ledger, monthly_pivot as ledger_monthly_pivot
 from viz import md_text, sanitize_for_csv, style_table, table_height
+from views._widgets import save_and_rerun
 
 
 LEDGER_SOURCE, MODEL_SOURCE = "Converter ledger", "Budget model"
@@ -181,8 +183,7 @@ def _adjustments_panel(cube: Cube, spec: GroupingSpec, categories: list[str]) ->
                        + (f" · {md_text(chosen['person'])}" if chosen.get("person") else "")
                        + (f" — {md_text(entry['note'])}" if entry.get("note") else ""))
             if right.button("Revoke", key=f"revoke_adjust_{entry['id']}"):
-                manual_edits.revoke(entry["id"])
-                st.rerun()
+                save_and_rerun(functools.partial(manual_edits.revoke, entry["id"]), "Revoked.")
         with st.form("budget_adjustment", clear_on_submit=True):
             c1, c2, c3 = st.columns([1, 3, 2])
             day = c1.date_input("Date", value=date.fromisoformat(spec.bounds()[1]), key="adjust_date")
@@ -194,15 +195,9 @@ def _adjustments_panel(cube: Cube, spec: GroupingSpec, categories: list[str]) ->
                                   format_func=lambda p: p or "Shared")
             note = c6.text_input("Note", key="adjust_note")
             if st.form_submit_button("Add adjustment", type="primary", key="adjust_submit"):
-                try:
-                    budget_edits.append_edits([budget_edits.build_adjustment(
-                        day=day.isoformat(), description=description, category=category or "",
-                        amount=amount, person=person, note=note)])
-                except (ValueError, OSError) as e:
-                    st.error(f"Could not save the adjustment: {e}")
-                else:
-                    st.toast("Adjustment saved. Revoke it here.")
-                    st.rerun()
+                save_and_rerun(lambda: budget_edits.append_edits([budget_edits.build_adjustment(
+                    day=day.isoformat(), description=description, category=category or "",
+                    amount=amount, person=person, note=note)]), "Adjustment saved. Revoke it here.")
 
 
 def _goals_by_year(budget: Budget, years: list[str]) -> dict[str, dict[str, float]]:
