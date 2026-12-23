@@ -3,7 +3,7 @@ from datetime import date
 import pandas as pd
 
 import insights
-from enrich import _merchant_dims
+from enrich import merchant_dims
 from models import CanonicalTransaction
 import recurring
 from views.spending import search
@@ -83,11 +83,11 @@ def _txn(**kw):
 
 
 def test_rows_without_a_merchant_are_identified_by_description_not_lumped_together():
-    a = _merchant_dims(_txn(name="ACME LOAN MTG PMT"))
-    b = _merchant_dims(_txn(name="CITY WATER DEPT"))
-    again = _merchant_dims(_txn(name="Acme Loan  MTG PMT"))
+    a = merchant_dims(_txn(name="ACME LOAN MTG PMT"))
+    b = merchant_dims(_txn(name="CITY WATER DEPT"))
+    again = merchant_dims(_txn(name="Acme Loan  MTG PMT"))
     assert a["id"] != b["id"] and a["id"] == again["id"]
-    assert _merchant_dims(_txn())["id"] == "unknown"
+    assert merchant_dims(_txn())["id"] == "unknown"
 
 
 def test_refund_nets_against_its_category_and_only_income_categories_are_income():

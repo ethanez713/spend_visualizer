@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from cube import Cube, GroupingSpec, CATEGORY_LEVELS
-from viz import money
+from viz import money, plural
 
 
 def render(cube: Cube, qc: dict, spec: GroupingSpec) -> None:
@@ -23,6 +23,10 @@ def render(cube: Cube, qc: dict, spec: GroupingSpec) -> None:
     c[1].metric("Archive income", money(qc.get("income_total", 0.0)))
     c[2].metric("Archive net", money(qc.get("net_total", 0.0)))
     c[3].metric("Settled pending dropped", qc.get("n_settled_pending_dropped", 0))
+
+    if qc.get("n_unreadable_lines"):
+        st.error(f"{plural(qc['n_unreadable_lines'], 'line')} of the archive could not be read, so "
+                 "every figure is missing those transactions.")
 
     st.subheader("Taxonomy coverage")
     unmapped = qc.get("unmapped_atoms", [])

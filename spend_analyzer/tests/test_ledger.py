@@ -119,3 +119,21 @@ def test_pivot_date_filter_matches_the_cube_day_precision(tmp_path):
 
     whole_june = monthly_pivot(led, date_from="2026-06-01", date_to="2026-06-30")
     assert set(whole_june.index) == {"House", "Groceries", "Dining Out"}
+
+
+def test_given_a_file_that_is_not_a_table_when_loaded_then_empty_not_fatal(tmp_path):
+    empty, binary = tmp_path / "empty.csv", tmp_path / "binary.csv"
+    empty.write_bytes(b"")
+    binary.write_bytes(b"\xff\xfe\x00\x81")
+    assert load_ledger(empty).empty and load_ledger(binary).empty
+
+
+def test_given_settings_of_the_wrong_type_when_the_budget_loads_then_they_are_skipped(tmp_path):
+    path = tmp_path / "budget.yaml"
+    path.write_text("goals: {Groceries: 100}\ngoal_index: 3\nledger: out.csv\n"
+                    "offsets: {source: X}\nprojects: Kitchen\n", encoding="utf-8")
+
+    budget = load_budget(path)
+
+    assert budget.goals == {"Groceries": 100.0} and budget.ledger_csv is None
+    assert budget.offsets == [] and budget.projects == []

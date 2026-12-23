@@ -66,12 +66,19 @@ def _read(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _texts(value) -> list[str]:
+    """A YAML list of strings, or a lone string standing for a list of one: iterating the
+    string itself would turn a phrase into a rule for each of its letters."""
+    entries = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    return [str(e) for e in entries if e is not None and str(e).strip()]
+
+
 def _pinned(entries) -> tuple[tuple[str, tuple[str, ...]], ...]:
     rules = []
-    for entry in entries or []:
+    for entry in entries if isinstance(entries, list) else []:
         if not isinstance(entry, dict) or not entry.get("category"):
             continue
-        phrases = tuple(str(p).lower() for p in entry.get("match") or [] if str(p).strip())
+        phrases = tuple(p.lower() for p in _texts(entry.get("match")))
         if phrases:
             rules.append((str(entry["category"]), phrases))
     return tuple(rules)
@@ -83,13 +90,13 @@ def load_budget_model(generic: Path = CONFIG_DIR / "budget_model.yaml",
     entries layered over it and its ordered ``pinned`` rules added."""
     base, mine = _read(generic), _read(personal)
     return BudgetModel(
-        fold={**(base.get("fold") or {}), **(mine.get("fold") or {})},
-        atoms={**(base.get("atoms") or {}), **(mine.get("atoms") or {})},
-        drop_atoms=tuple(base.get("drop_atoms") or []) + tuple(mine.get("drop_atoms") or []),
+        fold={**_str_map(base.get("fold")), **_str_map(mine.get("fold"))},
+        atoms={**_str_map(base.get("atoms")), **_str_map(mine.get("atoms"))},
+        drop_atoms=(*_texts(base.get("drop_atoms")), *_texts(mine.get("drop_atoms"))),
         pinned=_pinned(mine.get("pinned")),
         transfer_categories={**_str_map(base.get("transfer_categories")),
                              **_str_map(mine.get("transfer_categories"))},
-        decide_atoms=tuple(base.get("decide_atoms") or []) + tuple(mine.get("decide_atoms") or []))
+        decide_atoms=(*_texts(base.get("decide_atoms")), *_texts(mine.get("decide_atoms"))))
 
 
 def _str_map(entries) -> dict[str, str]:

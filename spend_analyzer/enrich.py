@@ -30,8 +30,12 @@ def _norm_merchant(name: str | None) -> str:
 
 
 def _resolve_date(t: CanonicalTransaction) -> str | None:
-    # authorized_date preferred, posted_date fallback (PLAN.md §8 time)
-    return t.authorized_date or t.posted_date
+    for candidate in (t.authorized_date, t.posted_date):
+        try:
+            return date.fromisoformat(str(candidate)[:10]).isoformat()
+        except ValueError:
+            continue
+    return None
 
 
 def _time_dims(iso: str | None) -> dict:
@@ -70,7 +74,7 @@ def _geo_dims(t: CanonicalTransaction) -> dict:
     )
 
 
-def _merchant_dims(t: CanonicalTransaction) -> dict:
+def merchant_dims(t: CanonicalTransaction) -> dict:
     name = t.merchant_name
     brand = None
     if not name and t.counterparties:
@@ -177,7 +181,7 @@ def enrich(
         else:
             flow = "spend"
             refund = t.direction == "in"
-        m = _merchant_dims(t)
+        m = merchant_dims(t)
         g = _geo_dims(t)
         iso = _resolve_date(t)
         tm = _time_dims(iso)

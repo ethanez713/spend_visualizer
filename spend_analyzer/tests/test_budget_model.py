@@ -195,3 +195,16 @@ def test_given_a_model_when_explained_then_each_rule_kind_is_named_with_its_coun
     for phrase in ("4 dropped codes", "5 pinned merchant phrases", "2 atom exceptions",
                    "3 folded categories", "1 transfer categories", "6 payment-app codes"):
         assert phrase in text
+
+
+def test_given_a_lone_phrase_instead_of_a_list_when_loaded_then_it_is_one_phrase(tmp_path):
+    personal = _write(tmp_path / "budget.yaml", """
+        pinned:
+          - category: Travel
+            match: skyline
+        drop_atoms: LOAN_PAYMENTS_*
+        """)
+    model = load_budget_model(tmp_path / "absent.yaml", personal)
+
+    assert model.pinned == (("Travel", ("skyline",)),)
+    assert model.drop_atoms == ("LOAN_PAYMENTS_*",)

@@ -1,4 +1,6 @@
 """Unit tests for the INGEST pipeline ops (PLAN.md §4)."""
+import json
+
 from enrich import enrich
 from ingest.dedupe import dedupe_by_id, drop_removed_pending, drop_settled_pending
 from ingest.live import load_live_ids
@@ -125,3 +127,24 @@ def test_given_missing_or_columnless_mirror_when_loaded_then_none(tmp_path):
 
     assert load_live_ids(tmp_path / "absent.csv") is None
     assert load_live_ids(columnless) is None
+
+
+def test_given_an_unreadable_archive_line_when_ingested_then_the_rest_loads_and_it_is_counted(tmp_path):
+    from ingest import ingest
+    archive = tmp_path / "store.jsonl"
+    archive.write_text(json.dumps(_raw("a")) + '\n{"transaction_id": "b", "amo\n' + json.dumps(_raw("c")) + "\n",
+                       encoding="utf-8")
+
+    result = ingest([str(archive)])
+
+    assert [t.transaction_id for t in result.transactions] == ["a", "c"]
+    assert result.qc["n_unreadable_lines"] == 1
+
+
+def test_given_a_malformed_date_when_enriched_then_the_posted_date_or_none_is_used():
+    rows = [normalize_one(_raw("a", authorized_date="soon", date="2026-02-03")),
+            normalize_one(_raw("b", authorized_date=None, date="not a date"))]
+
+    df = enrich(rows, load_taxonomy())
+
+    assert df["date_resolved"].iloc[0] == "2026-02-03" and df["date_resolved"].isna().iloc[1]

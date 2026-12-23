@@ -76,6 +76,8 @@ def load_app_config(path: str | Path = CONFIG_DIR / "app.yaml") -> AppConfig:
     if not paths:
         single = data.get("archive_path")
         paths = [single] if single else []
+    if isinstance(paths, str):
+        paths = [paths]
     return AppConfig(
         archive_paths=paths,
         trailing_avg_months=int(data.get("trailing_avg_months", 3)),
@@ -149,6 +151,14 @@ class Budget:
         return str(p)
 
 
+def _mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _entries(value) -> list[dict]:
+    return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
+
+
 def _number(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
@@ -159,27 +169,28 @@ def load_budget(path: str | Path = PERSONAL_CONFIG_DIR / "budget.yaml") -> Budge
 
     A goal is a number, or ``{base: N}`` to index it by ``goal_index``. An optional
     ``ledger.csv`` key offers an externally categorized ledger next to the budget model
-    (see ``Budget.ledger_csv``). Malformed entries are skipped, never fatal.
+    (see ``Budget.ledger_csv``). Malformed entries are skipped; a file that is not YAML
+    raises, with the line at fault.
     """
     p = Path(path)
     if not p.exists():
         return Budget()
-    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    data = _mapping(yaml.safe_load(p.read_text(encoding="utf-8")))
     goals, indexed = {}, {}
-    for category, goal in (data.get("goals") or {}).items():
+    for category, goal in _mapping(data.get("goals")).items():
         if isinstance(goal, dict) and _number(goal.get("base")) is not None:
             indexed[category] = float(goal["base"])
         elif _number(goal) is not None:
             goals[category] = float(goal)
-    index = data.get("goal_index") or {}
-    offsets = [Offset(str(o["source"]), {str(k): float(v) for k, v in (o.get("spread") or {}).items()
+    index = _mapping(data.get("goal_index"))
+    offsets = [Offset(str(o["source"]), {str(k): float(v) for k, v in _mapping(o.get("spread")).items()
                                          if _number(v) is not None})
-               for o in data.get("offsets") or [] if isinstance(o, dict) and o.get("source")]
+               for o in _entries(data.get("offsets")) if o.get("source")]
     projects = [Project(str(j["name"]), _number(j.get("earmark")))
-                for j in data.get("projects") or [] if isinstance(j, dict) and j.get("name")]
+                for j in _entries(data.get("projects")) if j.get("name")]
     averaging = data.get("averaging")
     return Budget(period=data.get("period", "monthly"), goals=goals,
-                  ledger_csv=(data.get("ledger") or {}).get("csv"),
+                  ledger_csv=_mapping(data.get("ledger")).get("csv"),
                   indexed_goals=indexed,
                   goal_base_year=int(index["base_year"]) if _number(index.get("base_year")) is not None else None,
                   goal_inflation=_number(index.get("inflation")) or 0.0,

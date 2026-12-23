@@ -55,8 +55,10 @@ def resolve(entries: list[dict]) -> list[dict]:
         if entry.get("action") != ACTION or entry.get("id") in revoked:
             continue
         chosen = entry.get("set") or {}
+        if not isinstance(chosen, dict):
+            continue
         has_effect = (isinstance(chosen.get("budget_category"), str) and chosen["budget_category"]
-                      or chosen.get("exclude") is True or (entry.get("note") or "").strip())
+                      or chosen.get("exclude") is True or str(entry.get("note") or "").strip())
         if has_effect and manual.match_problem(entry.get("scope"), entry.get("match") or {}) is None:
             out.append(entry)
     return out

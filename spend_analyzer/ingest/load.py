@@ -10,7 +10,7 @@ import json
 import lzma
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 
 @dataclass(frozen=True)
@@ -36,30 +36,33 @@ def _open_text(path: Path):
     return open(path, "rt", encoding="utf-8")
 
 
-def load_file(path: str | Path) -> list[dict]:
-    """Parse one JSONL(.xz) archive into a list of raw Plaid txn dicts."""
+def load_file(path: str | Path, on_bad_line: Callable[[], None] | None = None) -> list[dict]:
+    """Parse one JSONL(.xz) archive into a list of raw Plaid txn dicts. A line that is not
+    JSON is skipped and reported to ``on_bad_line``."""
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"archive not found: {p}")
     rows: list[dict] = []
     with _open_text(p) as fh:
-        for lineno, line in enumerate(fh, 1):
+        for line in fh:
             line = line.strip()
             if not line:
                 continue
             try:
                 obj = json.loads(line)
             except json.JSONDecodeError:
-                # fail-soft: skip a corrupt line rather than abort the load
+                if on_bad_line:
+                    on_bad_line()
                 continue
             if isinstance(obj, dict) and obj.get("transaction_id"):
                 rows.append(obj)
     return rows
 
 
-def load_sources(paths: Iterable[str | Path]) -> list[dict]:
+def load_sources(paths: Iterable[str | Path],
+                 on_bad_line: Callable[[], None] | None = None) -> list[dict]:
     """Load and concatenate every configured source file."""
     out: list[dict] = []
     for path in paths:
-        out.extend(load_file(path))
+        out.extend(load_file(path, on_bad_line))
     return out

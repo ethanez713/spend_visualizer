@@ -98,7 +98,7 @@ def historic_detail(yearly: pd.DataFrame, goals: dict[str, dict[str, float]]) ->
 
 def known_categories(budget, present) -> list[str]:
     """The budget categories a row can be given: those the data already uses plus the ones
-    the config names (goals, projects, offset sources and what they offset, pinned rules)."""
+    the config names (goals, projects, offset sources and what they offset)."""
     names = set(present) | set(budget.goal_categories())
     names |= {p.name for p in budget.projects}
     for offset in budget.offsets:

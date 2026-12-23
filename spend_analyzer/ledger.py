@@ -58,7 +58,10 @@ def load_ledger(path: str | Path) -> pd.DataFrame:
     if not p.is_file():
         return pd.DataFrame(columns=cols)
 
-    df = pd.read_csv(p, dtype=str)
+    try:
+        df = pd.read_csv(p, dtype=str)
+    except (OSError, ValueError):      # empty, not UTF-8 or not a CSV (pandas errors are ValueErrors)
+        return pd.DataFrame(columns=cols)
     needed = {_DATE_COL, _CATEGORY_COL, _NET_COL}
     if needed - set(df.columns):
         return pd.DataFrame(columns=cols)
