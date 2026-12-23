@@ -186,7 +186,8 @@ class RefundIndex:
             pfc = rec.get("personal_finance_category") or {}
             amount = rec.get("amount")
             if (not isinstance(amount, (int, float)) or amount <= 0
-                    or not pfc.get("primary") or pfc["primary"] in _NOT_A_PURCHASE):
+                    or not pfc.get("primary") or not pfc.get("detailed")
+                    or pfc["primary"] in _NOT_A_PURCHASE):
                 continue
             for key in _merchant_keys(rec):
                 self._charges.setdefault((rec.get("account_id"), key), []).append(

@@ -51,6 +51,11 @@ def given_same_day_charge_and_credit_when_applied_then_charge_category(make_reco
     assert _hit(credit, charge) is not None
 
 
+def given_a_charge_without_a_detailed_category_when_indexed_then_it_is_skipped(make_record):
+    charge = _charge(make_record, personal_finance_category={"primary": "TRAVEL"})
+    assert _hit(_credit(make_record), charge) is None
+
+
 def given_credit_larger_than_every_charge_when_applied_then_still_income(make_record):
     credit = _credit(make_record, amount=-5000.0)
     assert _hit(credit, _charge(make_record)) is None

@@ -47,7 +47,8 @@ def mine(entries: list[dict], *, min_count: int = 2) -> dict:
     evidence). Returns a dict of plain data; ``report_markdown`` renders it.
     """
     intents = resolve_intents(entries)
-    n_edits_raw = sum(1 for e in entries if e.get("action", "edit") == "edit")
+    revoked = {e.get("revokes") for e in entries if e.get("action") == "revoke"}
+    n_revoked = sum(1 for e in entries if e.get("action", "edit") == "edit" and e.get("id") in revoked)
 
     by_merchant: dict[str, list[dict]] = defaultdict(list)
     for it in intents:
@@ -90,7 +91,7 @@ def mine(entries: list[dict], *, min_count: int = 2) -> dict:
 
     return {
         "n_intents": len(intents),
-        "n_revoked": n_edits_raw - len(intents),
+        "n_revoked": n_revoked,
         "by_scope": Counter(it["scope"] for it in intents),
         "by_source": Counter(it.get("source", "?") for it in intents),
         "promote": promote,

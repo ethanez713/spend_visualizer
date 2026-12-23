@@ -55,6 +55,11 @@ def given_conflicting_edits_when_mined_then_flagged_not_promoted(make_record):
     assert [c["merchant"] for c in m["conflicted"]] == ["blue bottle coffee"]
 
 
+def given_an_edit_that_cannot_be_applied_when_mined_then_not_counted_as_revoked(make_record):
+    broken = {**_edit(make_record(transaction_id="t2")), "set": {"primary": "NOPE", "detailed": "NOPE"}}
+    assert mine([_edit(make_record(transaction_id="t1")), broken])["n_revoked"] == 0
+
+
 def given_a_revoked_edit_when_mined_then_not_counted_as_evidence(make_record):
     a = _edit(make_record(transaction_id="t1"))
     b = _edit(make_record(transaction_id="t2"))
