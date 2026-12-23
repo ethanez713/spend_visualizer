@@ -12,7 +12,7 @@ Everything here is run **by you, on the server**, in order. §§1–6 are setup-
 
 ## 1. Prerequisites
 
-- Linux server with systemd, Python 3.10+, git, and an SSH login for one
+- Linux server with systemd, Python 3.12, git, and an SSH login for one
   (non-root) user — everything below is that user's, no root except where noted.
 - Tailscale installed and logged in (`tailscale up`) on the server, plus on each
   device that will view the UI.
@@ -31,9 +31,9 @@ is the default data root (no `data_root` file or env var needed).
 
 ## 3. Build the venvs
 
-Copy the exact block from the root README ("Clone + per-component venvs") — five
-venvs, all hash-locked installs. Then run every component's offline test suite
-(root README "Tests" section) to prove the build before anything live.
+Copy the block from [docs/SETUP.md](../docs/SETUP.md) ("Clone + per-component venvs"):
+hash-locked installs throughout. Then run every component's offline test suite (its
+"Tests" section) to prove the build before anything live.
 
 ## 4. Migrate `.secrets/` (complete sets, exact perms)
 
@@ -103,7 +103,7 @@ then open the URL in your laptop browser.
 
 ```bash
 cd ~/spend_visualizer/finance_pipeline
-python3 run.py --no-ui --no-llm --push-data --no-sheet
+python3 run.py --no-ui --no-llm --no-sheet --no-sheet-sync
 ```
 
 Expect: fetch reconciles cleanly against Drive (proof `drive_state.json` came
@@ -161,25 +161,27 @@ Tailscale admin console → invite partner → their devices join the tailnet; t
 same `https://…ts.net` URL works. Optionally pin them down with an ACL that
 allows only this host's `:443`.
 
-## 11. When a bank forces re-link
+## 11. Linking a bank from the server
 
-Plaid Items occasionally require re-auth (bank password change, consent expiry —
-the fetch will fail for that Item). The Link app binds `127.0.0.1:5000`, so
-tunnel it:
+The Link app binds `127.0.0.1:5000`, so tunnel it:
 
 ```bash
 ssh -L 5000:127.0.0.1:5000 server
 # on the server:
 cd ~/spend_visualizer/transactions && ./venv/bin/python app.py --user <owner>
-# then open http://localhost:5000 in the laptop browser and re-link
+# then open http://localhost:5000 in the laptop browser
 ```
+
+When the fetch fails because an existing bank's consent expired, read
+[When a bank's consent expires](../transactions/README.md#when-a-banks-consent-expires)
+before linking it again: that duplicates its history.
 
 ## 12. The Claude audit ritual (occasional)
 
 The server's daily run categorizes with the deterministic rules and stamps new
 rows **final** (no local LLM). When you want a deep review, run the **Claude audit
-ritual** from the **desktop** — see the root `README.md` "Everyday workflow" §2–3
-or `plaid_category_transformer/README.md` "Claude audit ritual" (the
+ritual** from the **desktop** — see [docs/USAGE.md](../docs/USAGE.md) "Everyday workflow"
+steps 2–3 or `plaid_category_transformer/README.md` "Claude audit ritual" (the
 `/audit-transactions` skill): export the unreviewed rows, let Claude flag
 suspicious ones + propose rules, then adjudicate and push:
 
@@ -227,7 +229,7 @@ the daily git push preserves. The rules that keep it that way:
 | Anything failing? | `cat ~/finance_data/logs/failures.log` (written by the OnFailure hook) |
 | Did a two-machine conflict resolve? | `cat ~/finance_data/plaid_category_transformer/data/adopt_conflicts.jsonl` (both versions of every resolved conflict) |
 | UI health | `systemctl --user status spend-analyzer` (auto-restarts on crash) |
-| Manual run | `cd ~/spend_visualizer/finance_pipeline && python3 run.py --no-ui --no-llm --push-data --no-sheet` |
+| Manual run | `cd ~/spend_visualizer/finance_pipeline && python3 run.py --no-ui --no-llm --no-sheet --no-sheet-sync` |
 | Pause the schedule | `systemctl --user stop finance-daily.timer` (start to resume) |
 | Remove everything | `~/spend_visualizer/deploy/uninstall.sh` |
 

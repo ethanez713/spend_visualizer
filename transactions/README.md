@@ -102,9 +102,15 @@ Prints a per-bank summary of added / modified / removed and writes
 `ITEM_LOGIN_REQUIRED` — expired bank consent) or never becomes ready, the fetch
 still persists everything the healthy banks returned, then reports the failures and
 exits **non-zero** so the pipeline stops and the deploy alert fires. Without that,
-an expired consent looks exactly like a month with no spending. Re-link with
-`app.py --user <name>` and re-run; pass `--allow-item-errors` to proceed anyway
-while a bank is knowingly broken.
+an expired consent looks exactly like a month with no spending. Pass
+`--allow-item-errors` to proceed anyway while a bank is knowingly broken.
+
+#### When a bank's consent expires
+
+`app.py` can only link a bank as a **new** Item. Plaid issues new transaction ids for a
+new Item, so the bank's last 24 months arrive a second time beside the rows already
+stored, and the new Item uses another of your slots. Restoring the existing Item needs
+Plaid Link's update mode, which `app.py` does not implement.
 
 ### CSV columns (55)
 

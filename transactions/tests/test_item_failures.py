@@ -1,9 +1,7 @@
 """Tests for the end-of-run failed-Item report (main()'s exit contract).
 
-A per-Item Plaid failure used to be one stderr line inside an otherwise-green run —
-an expired bank consent looked exactly like "no new spending", and the pipeline
-categorized and pushed the incomplete picture. main() now collects the Items that
-contributed nothing and exits non-zero AFTER the healthy data is persisted.
+main() collects the Items that contributed nothing and exits non-zero AFTER the healthy
+data is persisted: an expired bank consent must not look like "no new spending".
 
 Fully offline: the Plaid client, token list, and account metadata are faked, and the
 `state` fixture keeps every path in tmp.
@@ -129,7 +127,7 @@ def given_failures_when_reported_then_message_names_the_banks(state, capsys):
     err = capsys.readouterr().err
     assert "Amex (ITEM_LOGIN_REQUIRED)" in err
     assert "1 of 2" in err
-    assert "app.py --user" in err          # actionable next step
+    assert "transactions/README.md" in err  # where the next step is explained
 
 
 def given_no_failures_when_reported_then_silent_and_no_exit(state, capsys):

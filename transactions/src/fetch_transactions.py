@@ -55,12 +55,10 @@ def api_error_code(e: ApiException) -> str:
 def report_failed_items(failed: list[str], n_tokens: int, *, allow: bool) -> None:
     """Loudly report Items that contributed NO data, and (unless ``allow``) exit non-zero.
 
-    A per-Item Plaid failure used to be a stderr line in an otherwise-green run: expired
-    bank consent (ITEM_LOGIN_REQUIRED) looked exactly like "no new spending", and the
-    pipeline happily categorized and pushed an incomplete picture. Called AFTER the
-    durable persist so data from the healthy Items is still saved and synced — the
-    non-zero exit stops the *pipeline* (and fires the deploy alert), it doesn't discard
-    this run's work.
+    Expired bank consent (ITEM_LOGIN_REQUIRED) otherwise looks exactly like "no new
+    spending". Called AFTER the durable persist, so the healthy Items' data is already
+    saved and synced: the non-zero exit stops the *pipeline* (and fires the deploy alert),
+    it doesn't discard this run's work.
     """
     if not failed:
         return
@@ -70,8 +68,8 @@ def report_failed_items(failed: list[str], n_tokens: int, *, allow: bool) -> Non
         + "\n".join(f"    - {f}" for f in failed)
         + "\n  Transactions from the healthy bank(s) were saved and persisted, but this "
           "run is INCOMPLETE — a silent gap here is indistinguishable from a month with "
-          "no spending.\n  If consent expired, re-link with "
-          "`./venv/bin/python app.py --user <name>`, then re-run.",
+          "no spending.\n  If consent expired, read \"When a bank's consent expires\" in "
+          "transactions/README.md before linking it again: that duplicates its history.",
         file=sys.stderr,
     )
     if allow:

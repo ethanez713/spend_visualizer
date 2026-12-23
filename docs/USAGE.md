@@ -65,7 +65,7 @@ the full flag list.
 | Link a new bank (one Flask session per user) | `cd transactions && ./venv/bin/python app.py --user <name>` |
 | Fetch/sync only (incremental + Drive persist) | `cd transactions && ./venv/bin/python fetch_transactions.py` |
 | Same, fully offline | `./venv/bin/python fetch_transactions.py --no-drive` |
-| Re-link after a bank forces re-auth | same as linking; from a server: `ssh -L 5000:127.0.0.1:5000`, then run it there |
+| A bank's consent expired | read [When a bank's consent expires](../transactions/README.md#when-a-banks-consent-expires) first: linking it again duplicates its history |
 
 ### Categorization (rules + LLM auditor)
 
