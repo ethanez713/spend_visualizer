@@ -41,7 +41,7 @@ two machines legitimately write it — see the transformer's CLAUDE.md).
 - The incremental Sheet (`--sheet`, default-on when a converter is configured) is EXTRA
   egress on top of the live run: a second converter invocation with upload ON (a
   new Google Sheet) — same user-authorization rule as the rest of `./run.py`. An
-  explicit `--sheet` without a converter fails preflight; the default just skips.
+  explicit `--sheet` without a converter (or its venv) fails preflight; the default just skips.
   It runs OUTSIDE the lock
   (read-only over the store; a slow Google API must not block the next scheduled
   run) and is non-fatal. The Sheet URL comes back via the converter's `--url-file`
@@ -56,6 +56,6 @@ two machines legitimately write it — see the transformer's CLAUDE.md).
 - Sheet sync (2d, `--sheet-sync`, default-on with a converter) is more egress of the same
   kind: it reads every uploaded Sheet and writes cells and deletes rows in them. It runs
   INSIDE the lock, before the data push, because it appends intents that the push must
-  commit; `--no-drive` skips it. The master cross-check (2e) is local and reports only,
+  commit; `--no-drive` skips it, and turns the default Sheet upload off too. The master cross-check (2e) is local and reports only,
   so it runs outside the lock and under `--no-drive`. Both are non-fatal. Verification
   runs pass `--no-sheet-sync` along with `--no-push-data --no-sheet`.

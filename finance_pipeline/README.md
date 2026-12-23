@@ -32,8 +32,8 @@ repo root.
     ▼
  2. categorize   plaid_category_         adopt Drive head (other machine's audits +
     │            transformer/            intent log) → incremental audit of new/changed
-    │                                    rows (mechanical rules + local Ollama LLM as
-    │                                    flag-only reviewer) → transactions_categorized
+    │                                    rows (mechanical rules; `--llm` adds a local model
+    │                                    that only flags) → transactions_categorized
     │                                    .{jsonl,csv} + flagged_for_review.csv
     │                                    → Drive push (new revisions)
     ▼
@@ -60,9 +60,10 @@ repo root.
   bounded `/transactions/get`); only conflicts Plaid *cannot confirm* stop the run
   (non-zero exit), **before** the durable store or Drive is touched.
 - **categorized** — two machines may legitimately write it (a scheduled server run and
-  occasional desktop LLM runs), so each Drive-enabled run starts by **adopting the
-  Drive head**: remote-only rows and conflicting rows take the remote value, local-only
-  rows are kept, and the manual-edits intent log is union-merged alongside. A pull
+  occasional desktop review), so each Drive-enabled run starts by **adopting the
+  Drive head**: remote-only rows are taken, local-only rows are kept, a conflicting row
+  goes to the side audited most recently, and the manual-edits intent log is
+  union-merged alongside. A pull
   failure stops the run; `--force-push` skips adoption and declares the local store
   authoritative (e.g. restoring from a known-good local copy after offline runs).
 
@@ -70,9 +71,10 @@ repo root.
 
 | flag | effect |
 |---|---|
-| `--no-drive` | fully offline: no Drive pull/reconcile/push in any component |
-| `--no-llm` | skip the transformer's LLM review stage deliberately (rules still apply; rows stamp as fully audited) |
-| `--llm-defer` | server mode: rules-only now, rows stay LLM-pending so a later LLM-enabled run audits them (mutually exclusive with `--no-llm`) |
+| `--no-drive` | keep everything off Google: no Drive pull/reconcile/push in any component, no Sheet sync, and no Sheet upload unless `--sheet` asks for it. Plaid is still fetched, and the data repo is still pushed unless `--no-push-data` |
+| `--llm` | run the transformer's local-LLM review stage, which is off by default |
+| `--no-llm` | say explicitly what the default already does: rules only, rows stamp as fully audited |
+| `--llm-defer` | rules-only now, rows stay LLM-pending so a later `--llm` run audits them (the three LLM flags exclude each other) |
 | `--force-push` | skip the transformer's Drive head adoption: local store wins |
 | `--no-convert` | skip the optional budget-ledger regen even if a converter is configured |
 | `--no-sheet` | skip the converter's Google-Sheet upload (on by default when a converter is configured), which also opens the fresh Sheet + `<data_root>/pinned_tabs` URLs as extra browser tabs |
@@ -174,10 +176,8 @@ old download is still compared, with a note of its age. It is local and report-o
   README for the one-time OAuth setup; persister itself is a pure library and holds
   no state). Preflight seeds `plaid_category_transformer/.secrets/` from there
   (local copy, `0600`) so the transformer can push too.
-- If Ollama isn't running, the LLM stage is skipped gracefully (warning printed);
-  `ollama serve` + the `qwen2.5:7b` model enable full audits.
-- The first categorize run audits the whole history through the local LLM —
-  expect minutes, not seconds. Later runs only audit the delta.
+- `--llm` needs `ollama serve` and the `qwen2.5:7b` model; without them the run prints a
+  warning and uses the rules alone. Its first run over a whole history takes minutes.
 
 ## Layout
 
@@ -203,7 +203,7 @@ dirs that record how they were invoked; no network, no real data, no real Drive.
 
 ## Security posture
 
-Follows the global baseline. The orchestrator itself holds no secrets and adds no
-dependencies; Drive egress and the LLM are the components' own (notice-printing,
-opt-out via `--no-drive` / `--no-llm`). The credential seeding copy is local-only and
+The orchestrator itself holds no secrets and adds no
+dependencies; Drive egress is the components' own (notice-printing, opt-out via
+`--no-drive`). The credential seeding copy is local-only and
 re-applies `0600`/`0700` perms.

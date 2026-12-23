@@ -22,8 +22,8 @@ venv from its own repo root, stopping at the first non-zero exit:
      subprocesses, in order: converter ``mine_edits.py``, analyzer
      ``python -m tools.sheet_sync``, converter ``push_edits.py``. NON-fatal: a
      non-zero substep warns and the rest of 2d is skipped; the run continues.
-  2c. (``--sheet``, on by default when a converter is configured) the converter
-     again, in its incremental Sheet mode: it uploads a new Google Sheet with
+  2c. (``--sheet``, on by default when a converter is configured, off under
+     ``--no-drive``) the converter again, in its incremental Sheet mode: it uploads a new Google Sheet with
      the settled rows earlier Sheets don't hold yet (plus warning rows for pending
      rows an earlier Sheet holds that changed) — the converter's ``sheet_state``
      owns that bookkeeping. NON-fatal; the Sheet URL is captured via the converter's
@@ -76,7 +76,10 @@ def parse_args(argv=None, *, default_port: int = 8501) -> argparse.Namespace:
                     "the Spend Analyzer UI in the default browser.",
     )
     p.add_argument("--no-drive", action="store_true",
-                   help="fully offline run: no Drive pull/reconcile/push in any component")
+                   help="keep everything off Google: no Drive pull/reconcile/push in any "
+                        "component, no Sheet sync, and no Sheet upload unless --sheet asks "
+                        "for it (Plaid is still fetched; --no-push-data keeps the data repo "
+                        "local too)")
     llm_group = p.add_mutually_exclusive_group()
     llm_group.add_argument("--llm", action="store_true",
                            help="enable the transformer's local-LLM review stage (OFF by "
@@ -104,8 +107,8 @@ def parse_args(argv=None, *, default_port: int = 8501) -> argparse.Namespace:
                         "Google-Sheet upload (everything not yet exported) and open the "
                         "new Sheet (plus any URLs in "
                         "<data_root>/pinned_tabs) as extra browser tabs (default: on "
-                        "when a converter is configured; an explicit --sheet without "
-                        "one fails preflight)")
+                        "when a converter is configured, except under --no-drive; an "
+                        "explicit --sheet without one fails preflight)")
     p.add_argument("--sheet-sync", action=argparse.BooleanOptionalAction, default=None,
                    help="turn manual plaid-Sheet edits into budget edits and write the "
                         "analyzer's budget edits into the Sheets (inside the lock, before "
@@ -161,6 +164,10 @@ def sheet_cmd(cfg: Config, url_file: str) -> list[str]:
     hold as a new Google Sheet, reporting the Sheet's URL through ``url_file`` so the
     pipeline can open it in a browser tab."""
     return [str(cfg.converter_python), "refresh.py", "--url-file", url_file]
+
+
+def _converter_ready(cfg: Config) -> bool:
+    return cfg.converter_python is not None and cfg.converter_python.is_file()
 
 
 def _sheet_sync_active(cfg: Config, args: argparse.Namespace) -> bool:
@@ -239,9 +246,8 @@ def preflight(cfg: Config, args: argparse.Namespace) -> None:
             f"`{cfg.transactions_python} app.py` in {cfg.transactions_dir} "
             "and link your banks first"
         )
-    # --sheet / --sheet-sync asked for explicitly (or defaulted on because a
-    # converter is configured) need that converter. A missing one is a hard
-    # failure, unlike the ledger regen, which silently skips when none is set.
+    # Only an explicit flag gets here without a working converter: main() turns the
+    # defaults off for one, so an optional step never stops the run.
     for flag, enabled in (("--sheet", args.sheet), ("--sheet-sync", args.sheet_sync)):
         if not enabled:
             continue
@@ -506,9 +512,9 @@ def main(argv=None, cfg: Config | None = None) -> None:
     cfg = cfg or default_config()
     args = parse_args(argv, default_port=cfg.ui_port)
     if args.sheet is None:
-        args.sheet = cfg.converter_dir is not None
+        args.sheet = _converter_ready(cfg) and not args.no_drive
     if args.sheet_sync is None:
-        args.sheet_sync = cfg.converter_dir is not None
+        args.sheet_sync = _converter_ready(cfg)
 
     # When stdout is redirected (cron, `./run.py > log`), Python block-buffers it and
     # the status lines below would only land at exit — AFTER the components' own
@@ -516,7 +522,7 @@ def main(argv=None, cfg: Config | None = None) -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
 
-    mode = "OFFLINE (--no-drive)" if args.no_drive else "Drive sync ON"
+    mode = "Drive sync OFF (--no-drive)" if args.no_drive else "Drive sync ON"
     if args.push_data:
         mode += " + data git push"
     if args.sheet:

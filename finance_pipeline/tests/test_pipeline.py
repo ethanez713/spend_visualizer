@@ -450,12 +450,11 @@ def given_converter_fails_when_main_then_pipeline_continues(with_converter, caps
 
 
 def given_converter_venv_missing_when_main_then_warns_and_continues(with_converter, capsys):
+    # The pointer lives in the data root, which reaches machines that have no converter.
     cfg, log = with_converter
-    cfg.converter_python.unlink()                 # configured but venv not built
+    cfg.converter_python.unlink()
 
-    # --no-sheet-sync: this test is about the ledger regen's own missing-venv warning.
-    # Sheet sync's preflight would otherwise stop the run on the same missing python.
-    main(["--no-sheet", "--no-sheet-sync", "--no-push-data", "--no-drive", "--no-ui"], cfg=cfg)
+    main(["--no-push-data", "--no-ui"], cfg=cfg)
 
     assert [l.split()[0] for l in _log_lines(log)] == ["fetch", "categorize"]
     assert "venv python is missing" in capsys.readouterr().out
@@ -552,11 +551,21 @@ def given_converter_configured_when_main_without_sheet_flag_then_sheet_uploads(
         with_converter, opened_urls):
     cfg, log = with_converter
 
-    main(["--no-push-data", "--no-drive"], cfg=cfg)
+    main(["--no-push-data", "--no-sheet-sync"], cfg=cfg)
 
     convert_lines = [l for l in _log_lines(log) if l.startswith("convert")]
     assert len(convert_lines) == 2 and "--url-file" in convert_lines[1]
     assert "https://sheet.example/fake" in opened_urls
+
+
+def given_no_drive_when_main_without_sheet_flag_then_nothing_uploads_to_google(
+        with_converter, opened_urls, capsys):
+    cfg, log = with_converter
+
+    main(["--no-push-data", "--no-drive"], cfg=cfg)
+
+    assert not any("--url-file" in l for l in _log_lines(log))
+    assert "Sheet upload" not in capsys.readouterr().out
 
 
 def given_no_converter_when_main_without_sheet_flag_then_no_sheet_and_no_preflight_stop(
