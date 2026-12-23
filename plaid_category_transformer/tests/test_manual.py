@@ -510,3 +510,15 @@ def given_session_cut_short_when_editing_then_saved_intents_are_counted(
             raise EOFError from None
 
     assert run_edit_session({}, edits, input_fn=answer, out=lambda *a: None) == 1
+
+
+def given_newer_intent_for_a_namesake_when_matched_then_the_older_name_rule_still_applies(
+        make_record):
+    by_name = build_intent(scope="merchant", primary="TRAVEL", detailed="TRAVEL_FLIGHTS",
+                           record=make_record(merchant_entity_id=None))
+    namesake = build_intent(scope="merchant", primary="TRAVEL", detailed="TRAVEL_LODGING",
+                            record=make_record(merchant_entity_id="ent_other"))
+
+    matched = ManualIndex([by_name, namesake]).match(make_record(merchant_entity_id="ent_mine"))
+
+    assert matched is by_name

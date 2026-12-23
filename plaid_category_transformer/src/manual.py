@@ -344,7 +344,7 @@ class ManualIndex:
         self.dismissed = dismissed or {}
         self.by_txn: dict[str, dict] = {}
         self._by_ent: dict[str, tuple[int, dict]] = {}
-        self._by_name: dict[str, tuple[int, dict]] = {}
+        self._by_name: dict[str, list[tuple[int, dict]]] = {}  # newest first
         self._by_phrase: list[dict] = []                       # newest first
         for seq, it in enumerate(intents):
             m = it.get("match") or {}
@@ -356,7 +356,8 @@ class ManualIndex:
                 if m.get("merchant_entity_id"):
                     self._by_ent[m["merchant_entity_id"]] = (seq, it)
                 if m.get("merchant_name_normalized"):
-                    self._by_name[m["merchant_name_normalized"]] = (seq, it)
+                    self._by_name.setdefault(m["merchant_name_normalized"], []).insert(
+                        0, (seq, it))
 
     def __len__(self) -> int:
         return len(self.intents)
@@ -375,11 +376,11 @@ class ManualIndex:
         if ent and ent in self._by_ent:
             candidates.append(self._by_ent[ent])
         norm = normalize_merchant(record.get("merchant_name") or "")
-        if norm and norm in self._by_name:
-            seq, name_it = self._by_name[norm]
-            it_ent = (name_it.get("match") or {}).get("merchant_entity_id")
+        for seq, name_it in self._by_name.get(norm, []):
+            it_ent = name_it["match"].get("merchant_entity_id")
             if not (it_ent and ent and it_ent != ent):       # conflicting ids veto
                 candidates.append((seq, name_it))
+                break
         if candidates:
             return max(candidates, key=lambda c: c[0])[1]    # latest appended wins
         for it in self._by_phrase:
