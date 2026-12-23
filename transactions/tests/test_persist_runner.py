@@ -20,7 +20,7 @@ class FakeDriveSync:
     remote_bytes = None          # JSONL bytes that pull() returns (the remote store)
     order = None                 # shared list capturing call order across instances
     instances = None             # all constructed instances
-    failing_pushes = frozenset()
+    failing_pushes: frozenset[str] | set[str] = frozenset()
 
     def __init__(self, file_name, folder_name="transactions_archive", secrets_dir=None):
         self.file_name = file_name
