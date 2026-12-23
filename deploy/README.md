@@ -47,6 +47,6 @@ the network, or live data.
 
 ## Security posture
 
-Follows the global baseline. Units are user-level (no root); the UI never binds
+Units are user-level (no root); the UI never binds
 a non-loopback address; the only new egress is the `--push-data` git
 push, authenticated by a deploy key scoped to the single private data repo.

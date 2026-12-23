@@ -1,14 +1,13 @@
-"""Opt-in snapshot of the data root into its own git history (``--push-data``).
+"""Snapshot of the data root into its own git history (``--no-push-data`` skips it).
 
 The data root is a separate PRIVATE git repo (see the root CLAUDE.md). After the
 data steps succeed, this commits whatever changed and pushes to its ``origin``
-remote — giving an off-machine history independent of the Drive revisions. The
-flag is explicit opt-in: anything that sends data off the machine always is.
+remote, giving an off-machine history independent of the Drive revisions.
 
 Stdlib only (plain ``git`` subprocesses), matching the orchestrator's rules:
 
-- **Not a git repo** → exit non-zero (the flag was asked for; fail loud so a
-  scheduler's OnFailure hook fires rather than silently skipping uploads).
+- **Not a git repo** → exit non-zero, so a scheduler's OnFailure hook fires rather
+  than uploads silently stopping.
 - **Dirty** → ``git add -A`` + commit under an automated identity, so snapshot
   commits are distinguishable from hand-made ones. **Clean** → still push: a
   previously failed push may have left committed-but-unpushed history.
@@ -41,7 +40,7 @@ def _git(data_root: Path, *args: str) -> subprocess.CompletedProcess:
 def _git_or_die(data_root: Path, *args: str) -> str:
     proc = _git(data_root, *args)
     if proc.returncode != 0:
-        sys.exit(f"✖ --push-data: `git {' '.join(args)}` failed in {data_root}:\n"
+        sys.exit(f"✖ push data: `git {' '.join(args)}` failed in {data_root}:\n"
                  f"{proc.stderr.strip() or proc.stdout.strip()}")
     return proc.stdout
 
@@ -49,8 +48,8 @@ def _git_or_die(data_root: Path, *args: str) -> str:
 def push_data(data_root: Path) -> None:
     """Commit the data root if dirty, then push its current branch to origin."""
     if not (data_root / ".git").exists():
-        sys.exit(f"✖ --push-data: {data_root} is not a git repo. Initialize it "
-                 "(git init + first commit) or drop the flag.")
+        sys.exit(f"✖ push data: {data_root} is not a git repo. Initialize it "
+                 "(git init) or pass --no-push-data.")
 
     if _git_or_die(data_root, "status", "--porcelain").strip():
         host = socket.gethostname()
@@ -75,6 +74,6 @@ def push_data(data_root: Path) -> None:
     branch = _git_or_die(data_root, "symbolic-ref", "--short", "HEAD").strip()
     push = _git(data_root, "push", "-u", "origin", branch)
     if push.returncode != 0:
-        sys.exit(f"✖ --push-data: push to origin/{branch} failed:\n"
+        sys.exit(f"✖ push data: push to origin/{branch} failed:\n"
                  f"{push.stderr.strip()}")
     print(f"✓ pushed {branch} to origin")

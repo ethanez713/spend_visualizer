@@ -9,9 +9,9 @@ venv from its own repo root, stopping at the first non-zero exit:
      and pushes new Drive revisions of the raw JSONL + CSV. Conflicts the golden
      re-fetch cannot resolve exit non-zero → the pipeline STOPS before persisting.
   2. ``plaid_category_transformer`` — audits the new/changed rows (mechanical rules
-     + local LLM reviewer), updates ``data/transactions_categorized.{jsonl,csv}`` and
-     the review worklist, and pushes Drive revisions. Its divergence gate exits
-     non-zero (pipeline STOPS) if the Drive copy drifted from the local store.
+    , plus the local LLM under ``--llm``), updates ``data/transactions_categorized.{jsonl,csv}`` and
+     the review worklist, and pushes Drive revisions. It adopts the Drive head first
+     and exits non-zero (pipeline STOPS) if that head cannot be read.
   2b. (optional) the external ``converter`` project — only when one is configured
      (see ``config._converter_dir``). Regenerates the budget ledger CSV the Budget
      tab reads so its categories match the established budget. Local-only and
@@ -92,8 +92,8 @@ def parse_args(argv=None, *, default_port: int = 8501) -> argparse.Namespace:
                            help="rules-only categorize now, rows stay pending so a later "
                                 "--llm run audits them")
     p.add_argument("--force-push", action="store_true",
-                   help="pass through to the transformer: override its Drive divergence "
-                        "gate and treat the local categorized store as authoritative")
+                   help="pass through to the transformer: skip adopting the Drive head "
+                        "and treat the local categorized store as authoritative")
     p.add_argument("--push-data", action=argparse.BooleanOptionalAction, default=True,
                    help="after the data steps succeed, commit the data-root git repo "
                         "(if dirty) and push it to its 'origin' remote (default: on; "

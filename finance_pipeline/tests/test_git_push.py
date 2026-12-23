@@ -1,4 +1,4 @@
-"""Offline tests for the --push-data snapshot step (src/git_push.py).
+"""Offline tests for the data-push step (src/git_push.py).
 
 Real git against tmp repos; the ``data_repo`` fixture's local bare repo stands
 in for the private GitHub remote — no network, no real data root.
