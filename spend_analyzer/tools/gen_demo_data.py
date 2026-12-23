@@ -11,8 +11,8 @@ recurrence detection, multi-person attribution, budget goals).
 Usage:
     python -m tools.gen_demo_data [--out DIR] [--months N] [--seed N]
 
-Default --out is a fresh temp dir (path printed on exit). It will NOT write
-inside the repo or the real data root.
+Default --out is a fresh temp dir (path printed on exit). It refuses to write inside
+the repo or over a store it did not generate.
 """
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+STORE = Path("plaid_category_transformer") / "data" / "transactions_categorized.jsonl"
+TXN_PREFIX = "demo_txn_"
 
 # (merchant, primary, detailed, lo, hi, channel) — spend is +, income is - (set later).
 MERCHANTS: dict[str, list[tuple[str, str, str, float, float, str]]] = {
@@ -94,6 +98,28 @@ EXCLUDED = [
     ("Card Payment - Thank You", "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", 200, 900, "online"),
 ]
 
+# Rows that give the household something to decide: a likely duplicate of a merchant above, a
+# merchant seen only twice, a second subscription under one name, and payment-app money.
+# (merchant, entity id or None, primary, detailed, amount, days before the last day)
+DECISIONS = [
+    *[("Saffron Bistro Downtown", "ent_saffron_downtown", "FOOD_AND_DRINK",
+       "FOOD_AND_DRINK_RESTAURANT", amount, days) for amount, days in ((41.2, 9), (58.75, 33), (36.4, 71))],
+    *[("Harborview Botanical Garden", "ent_harborview_botanical_garden", "ENTERTAINMENT",
+       "ENTERTAINMENT_SPORTING_EVENTS_AMUSEMENT_PARKS_AND_MUSEUMS", amount, days)
+      for amount, days in ((24.0, 20), (24.0, 48))],
+    *[("Tunestream", "ent_tunestream_family", "ENTERTAINMENT", "ENTERTAINMENT_MUSIC_AND_AUDIO",
+       16.99, 4 + 30 * i) for i in range(6)],
+    ("Paylink", None, "TRANSFER_IN", "TRANSFER_IN_TRANSFER_IN_FROM_APPS", -64.0, 6),
+    ("Paylink", None, "TRANSFER_IN", "TRANSFER_IN_TRANSFER_IN_FROM_APPS", -30.0, 17),
+    ("Paylink", None, "TRANSFER_OUT", "TRANSFER_OUT_TRANSFER_OUT_FROM_APPS", 45.0, 12),
+]
+# (merchant, suggested primary, suggested detailed, reason)
+SUGGESTIONS = [
+    ("Shopzilla", "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", "every item is a grocery"),
+    ("Bean & Leaf", "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "the bill is a dinner for two"),
+    ("QuickFuel", "FOOD_AND_DRINK", "FOOD_AND_DRINK_FAST_FOOD", "too small for a tank of fuel"),
+]
+
 CITY = {"city": "Portland", "region": "OR", "country": "US"}
 
 
@@ -122,7 +148,29 @@ def _rec(rng, tid, acct, owner, amount, d, name, primary, detailed, channel, con
     }
 
 
+def _suggest(rows: list[dict]) -> None:
+    for merchant, primary, detailed, reason in SUGGESTIONS:
+        row = max((r for r in rows if r["merchant_name"] == merchant), key=lambda r: r["date"], default=None)
+        if row is not None:
+            row.update({"category_review_flag": "1", "category_review_primary": primary,
+                        "category_review_detailed": detailed, "category_review_reason": reason,
+                        "category_review_source": "claude"})
+
+
+def _refuse_real_data(out: Path) -> None:
+    """The generator overwrites the store it finds, so it only writes over its own."""
+    if out.resolve().is_relative_to(REPO):
+        raise SystemExit(f"refusing to write inside the repo: {out}")
+    store = out / STORE
+    if store.exists():
+        with store.open(encoding="utf-8") as fh:
+            first = fh.readline()
+        if first.strip() and TXN_PREFIX not in first:
+            raise SystemExit(f"refusing to overwrite a store this tool did not write: {store}")
+
+
 def generate(out: Path, months: int, seed: int) -> Path:
+    _refuse_real_data(out)
     rng = random.Random(seed)
     people = [
         ("Alex Rivera", "acct_alex_chk", "acct_alex_cc"),
@@ -136,7 +184,7 @@ def generate(out: Path, months: int, seed: int) -> Path:
     def nid() -> str:
         nonlocal n
         n += 1
-        return f"demo_txn_{n:05d}"
+        return f"{TXN_PREFIX}{n:05d}"
 
     # Per person: biweekly salary (income), monthly recurring bills, random daily spend.
     for person, chk, cc in people:
@@ -182,15 +230,31 @@ def generate(out: Path, months: int, seed: int) -> Path:
                 rows.append(_rec(rng, nid(), chk, person, rng.uniform(lo, hi), d,
                                  name, primary, detailed, channel))
 
+    for name, entity, primary, detailed, amount, days_ago in DECISIONS:
+        row = _rec(rng, nid(), "acct_alex_chk", "Alex Rivera", amount, end - timedelta(days=days_ago),
+                   name, primary, detailed, "online")
+        row["merchant_entity_id"] = entity
+        if entity is None:
+            row["merchant_name"] = None
+        rows.append(row)
+    _suggest(rows)
     rows.sort(key=lambda r: r["date"])
 
     # Write the store + an empty manual-edits log (analyzer reads it from the data root).
-    store = out / "plaid_category_transformer" / "data"
-    store.mkdir(parents=True, exist_ok=True)
-    with (store / "transactions_categorized.jsonl").open("w", encoding="utf-8") as fh:
+    store = out / STORE
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with store.open("w", encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r) + "\n")
-    (store / "manual_edits.jsonl").write_text("", encoding="utf-8")
+    (store.parent / "manual_edits.jsonl").write_text("", encoding="utf-8")
+
+    exports = out / "sheet_exports"
+    exports.mkdir(exist_ok=True)
+    first_sheet = {"since": (end - timedelta(days=120)).isoformat(),
+                   "rows": [{"transaction_id": r["transaction_id"]} for r in rows
+                            if (end - timedelta(days=120)).isoformat() <= r["date"]
+                            < (end - timedelta(days=60)).isoformat()]}
+    (exports / "manifest.jsonl").write_text(json.dumps(first_sheet) + "\n", encoding="utf-8")
 
     # accounts.yaml + budget.yaml under the analyzer config dir.
     cfg = out / "spend_analyzer" / "config"

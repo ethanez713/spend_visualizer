@@ -105,19 +105,21 @@ def _nav(**over):
 def test_given_a_pending_nav_when_spending_opens_then_focus_and_period_apply_and_stay_until_cleared(
         at, cube_df):
     path = _top_full_path(cube_df)[:2]
-    at.session_state[NAV_KEY] = _nav(focus=path, period=("2026-08-01", "2026-08-31", "Aug 2026"))
+    in_focus = cube_df[(cube_df["flow"] == "spend") & (cube_df["tier1"] == path[1])]
+    month = in_focus["month"].max()
+    at.session_state[NAV_KEY] = _nav(focus=path, period=(f"{month}-01", f"{month}-28", "A month"))
     go(at, "Spending")
 
     assert NAV_KEY not in at.session_state
     assert at.session_state[ROOT_KEY] == path
-    assert any(b.label == "Period: Aug 2026 ×" for b in at.button)
+    assert any(b.label == "Period: A month ×" for b in at.button)
 
     at.run()
-    assert any(b.label == "Period: Aug 2026 ×" for b in at.button)
+    assert any(b.label == "Period: A month ×" for b in at.button)
 
     widget(at.button, key=f"chip_{PERIOD_KEY}").click()
     at.run()
-    assert not any(b.label == "Period: Aug 2026 ×" for b in at.button)
+    assert not any(b.label == "Period: A month ×" for b in at.button)
     assert at.session_state[ROOT_KEY] == path
 
 

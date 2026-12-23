@@ -1,8 +1,11 @@
 """The Budget tab with the optional settings configured: offsets, projects, indexed goals,
 and the other averaging mode. The config is injected; the archive is the real one, read-only."""
+from datetime import date
+
 import config_io
 from config_io import COMPLETE_MONTHS, MONTHS_WITH_DATA, Budget, Offset, Project
 
+from periods import add_months
 from tests.ui._harness import widget
 
 
@@ -80,17 +83,18 @@ def test_given_default_config_when_budget_opens_then_complete_months_is_selected
     assert widget(at.radio, key="budget_averaging").value == COMPLETE_MONTHS
 
 
-def _imported_history(monkeypatch, tmp_path):
+def _imported_history(monkeypatch, tmp_path, cube_df):
+    """Three sheet rows in the months just before the archive's first transaction."""
     import json
 
     import legacy
+    first = date.fromisoformat(cube_df["date_resolved"].min()[:10])
     ledger, goals = tmp_path / "legacy_ledger.csv", tmp_path / "legacy_goals.json"
     ledger.write_text(
         "Source,Date,Description,Category,Debit,Credit,Debit Less Credit,Account,Note\n"
-        "Bob,01/05/2026,Dress,Wedding,$3000.00,,$3000.00,,\n"
-        "Bob,02/05/2026,Venue,Wedding,$3000.00,,$3000.00,,\n"
-        "Bob,11/05/2025,Deposit,Wedding,$2800.00,,$2800.00,,\n", encoding="utf-8")
-    goals.write_text(json.dumps({"2025": {"Wedding": 2900}}))
+        + "".join(f"Bob,{add_months(first, -n):%m/%d/%Y},Venue,Wedding,$3000.00,,$3000.00,,\n"
+                  for n in (1, 2, 14)), encoding="utf-8")
+    goals.write_text(json.dumps({str(first.year - 1): {"Wedding": 2900}}))
     monkeypatch.setattr(legacy, "LEDGER", ledger)
     monkeypatch.setattr(legacy, "GOALS", goals)
 
@@ -100,16 +104,18 @@ def _budget_table(at):
 
 
 def _model_source(boot_app):
+    """The Budget page on the budget model; the choice exists only beside a converter ledger."""
     at = boot_app("Budget")
-    widget(at.radio, key="budget_source").set_value("Budget model")
-    at.run()
+    if any(r.key == "budget_source" for r in at.radio):
+        widget(at.radio, key="budget_source").set_value("Budget model")
+        at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
     return at
 
 
 def test_given_imported_history_when_budget_opens_then_the_note_and_history_panel_appear(
-        monkeypatch, tmp_path, boot_app):
-    _imported_history(monkeypatch, tmp_path)
+        monkeypatch, tmp_path, boot_app, cube_df):
+    _imported_history(monkeypatch, tmp_path, cube_df)
 
     at = _model_source(boot_app)
 
@@ -118,17 +124,18 @@ def test_given_imported_history_when_budget_opens_then_the_note_and_history_pane
 
 
 def test_given_imported_months_when_default_period_reaches_back_then_they_count_in_the_table(
-        monkeypatch, tmp_path, boot_app):
-    _imported_history(monkeypatch, tmp_path)
+        monkeypatch, tmp_path, boot_app, cube_df):
+    _imported_history(monkeypatch, tmp_path, cube_df)
 
     at = _model_source(boot_app)
 
-    assert "Wedding" in _budget_table(at).index
+    grid = next(df.value for df in at.dataframe if "Annualized" in df.value.columns)
+    assert "Wedding" in grid.index
 
 
 def test_given_the_converter_ledger_selected_when_history_is_imported_then_it_is_not_mixed_in(
-        monkeypatch, tmp_path, boot_app):
-    _imported_history(monkeypatch, tmp_path)
+        monkeypatch, tmp_path, boot_app, cube_df):
+    _imported_history(monkeypatch, tmp_path, cube_df)
 
     at = boot_app("Budget")
 

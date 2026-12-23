@@ -1,9 +1,11 @@
 """Setting a budget category from the Transactions tab: edits land in the (isolated) intent
 log with the right scope, and the transfers filter finds what nobody has classified."""
 import json
+from datetime import date, timedelta
 
 import pytest
 
+from periods import month_start
 from tests.ui._harness import widget
 
 
@@ -52,14 +54,14 @@ def test_given_a_single_merchant_when_applied_to_every_transaction_then_one_merc
     merchant, _ = _few_row_merchant(cube_df, with_entity_id=True)
     at = _search(boot_app, merchant)
 
-    widget(at.selectbox, key="txn_budget_category").set_value("Gifts/Charity")
+    widget(at.selectbox, key="txn_budget_category").set_value("Groceries")
     scopes = widget(at.radio, key="txn_budget_scope")
     scopes.set_value("merchant")
     widget(at.button, key="txn_budget_apply").click()
     at.run()
 
     (edit,) = _budget_edits(isolate_writes)
-    assert edit["scope"] == "merchant" and edit["set"] == {"budget_category": "Gifts/Charity"}
+    assert edit["scope"] == "merchant" and edit["set"] == {"budget_category": "Groceries"}
 
 
 def test_given_not_budget_spending_when_applied_then_the_edit_excludes(
@@ -131,9 +133,11 @@ def test_given_a_seeded_edit_when_budget_edit_applied_then_the_category_shows_in
 
 
 def _model_source(boot_app):
+    """The Budget page on the budget model; the choice exists only beside a converter ledger."""
     at = boot_app("Budget")
-    widget(at.radio, key="budget_source").set_value("Budget model")
-    at.run()
+    if any(r.key == "budget_source" for r in at.radio):
+        widget(at.radio, key="budget_source").set_value("Budget model")
+        at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
     return at
 
@@ -142,17 +146,19 @@ def _budget_table(at):
     return next(df.value for df in at.dataframe if "% of Goal" in df.value.columns)
 
 
-def _seed_adjustment(**over):
+def _seed_adjustment(cube_df):
     import budget_edits
-    base = dict(day="2026-08-10", description="Trip offset", category="Wedding", amount=3000.0)
-    entry = budget_edits.build_adjustment(**{**base, **over})
+    last_day = date.fromisoformat(cube_df["date_resolved"].max()[:10])
+    last_full_month = month_start(last_day) - timedelta(days=1)
+    entry = budget_edits.build_adjustment(day=last_full_month.isoformat(), description="Trip offset",
+                                          category="Wedding", amount=3000.0)
     budget_edits.append_edits([entry])
     return entry
 
 
 def test_given_an_adjustment_when_the_budget_opens_then_it_counts_and_is_listed(
-        boot_app, isolate_writes):
-    entry = _seed_adjustment()
+        boot_app, isolate_writes, cube_df):
+    entry = _seed_adjustment(cube_df)
 
     at = _model_source(boot_app)
 
@@ -189,8 +195,9 @@ def test_given_an_empty_description_when_the_form_is_submitted_then_nothing_is_l
     assert any("description" in e.value for e in at.error)
 
 
-def test_given_an_adjustment_when_revoked_then_a_tombstone_is_logged(boot_app, isolate_writes):
-    entry = _seed_adjustment()
+def test_given_an_adjustment_when_revoked_then_a_tombstone_is_logged(
+        boot_app, isolate_writes, cube_df):
+    entry = _seed_adjustment(cube_df)
     at = _model_source(boot_app)
 
     widget(at.button, key=f"revoke_adjust_{entry['id']}").click()
