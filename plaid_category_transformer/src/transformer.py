@@ -150,12 +150,12 @@ def _decide(record: dict, mech: RuleHit | None, llm_decision,
     """Apply the tiered authority model (see ``config``) to one row.
 
     Order of authority:
+      0. A sign-impossible suggestion (``_sign_violation``: an INFLOW primary on an outgoing
+         amount) is dropped, whoever made it.
       1. A mechanical ``trust="auto"`` rule (entity-id memory, specific COT* prefixes) that
          differs from the current category → APPLY in place.
       2. Otherwise, take the best DISAGREEING suggestion — the LLM's first (it saw the most
-         context), else a loose mechanical ``trust="flag"`` rule. A sign-impossible LLM
-         suggestion (``_sign_violation``: an INFLOW primary on a positive/outgoing amount)
-         is dropped here, never flagged.
+         context), else a loose mechanical ``trust="flag"`` rule.
       3. The LLM may AUTO-APPLY its suggestion only on an UNTRUSTED row (Plaid confidence not
          HIGH/VERY_HIGH) and only as far as ``LLM_AUTHORITY`` allows
          (``"final"`` always; ``"apply_when_high"`` only when the LLM is HIGH-confidence).
@@ -169,6 +169,8 @@ def _decide(record: dict, mech: RuleHit | None, llm_decision,
     pfc = record.get("personal_finance_category") or {}
     cur = (pfc.get("primary"), pfc.get("detailed"))
     trusted = confidence_of(record) in TRUSTED_CONFIDENCE_LEVELS
+    if mech is not None and _sign_violation(record.get("amount"), mech.primary):
+        mech = None
 
     # 1. Trusted mechanical rule — overwrite in place.
     if mech is not None and mech.trust == "auto" and (mech.primary, mech.detailed) != cur:

@@ -177,3 +177,18 @@ def given_system_prompt_when_built_then_states_amount_sign_rule():
     assert "AMOUNT SIGN" in _SYSTEM_PROMPT
     low = _SYSTEM_PROMPT.lower()
     assert "income" in low and "positive" in low and "never" in low
+
+
+def given_payment_to_someone_who_once_paid_you_when_transformed_then_it_stays_spending(store_of):
+    # Merchant memory learned the person from money they sent; this money goes to them.
+    person = {"merchant_entity_id": "ent_friend", "merchant_name": "Friend", "website": None,
+              "name": "Friend", "original_description": "Friend"}
+    store = store_of({**person, "amount": 80.0})
+    memory = MerchantMemory(path=None)
+    memory.remember(store["txn_1"], "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER")
+    before = dict(store["txn_1"]["personal_finance_category"])
+
+    _, changes, flags = transform(store, memory=memory)
+
+    assert (changes, flags) == ([], [])
+    assert store["txn_1"]["personal_finance_category"] == before
