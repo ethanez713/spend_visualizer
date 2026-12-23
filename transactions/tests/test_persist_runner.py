@@ -211,3 +211,19 @@ def given_settled_pending_when_run_persist_then_deduped(harness, monkeypatch):
 
     store = _read_jsonl(tmp_path / "transactions.jsonl")
     assert set(store) == {"post1"}  # settled pending dropped
+
+
+def given_date_moved_back_locally_when_conflict_repaired_then_window_covers_both_dates(
+        harness, monkeypatch):
+    # Plaid moved the row to an earlier date. A window over the remote date alone misses
+    # it, so the conflict would never be confirmed and every later run would stop.
+    tmp_path, _order, refetch_calls = harness
+    _set_local(monkeypatch, {"t1": _rec("t1", date="2026-01-02"),
+                             "t2": _rec("t2", date="2026-01-31")})
+    FakeDriveSync.remote_bytes = json.dumps(_rec("t1", date="2026-01-30")).encode()
+    pr.fetch_window.fresh = [_rec("t1", date="2026-01-02")]
+
+    pr.run_persist(data_dir=str(tmp_path))
+
+    ((start, _end),) = refetch_calls
+    assert start == "2026-01-02"

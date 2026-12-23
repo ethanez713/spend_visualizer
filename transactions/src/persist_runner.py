@@ -96,12 +96,16 @@ def run_persist(*, do_drive: bool = True, allow_refetch: bool = True,
     if report.conflicts:
         unresolved = sorted(report.conflicts)
         if allow_refetch:
-            win = persister.compute_window(merged, extra_tids=report.conflicts)
+            # Both sides: `merged` holds the remote copy, and Plaid can have moved the row
+            # to the earlier date only the local copy knows.
+            windows = [persister.compute_window(side, extra_tids=report.conflicts)
+                       for side in (merged, local)]
+            start, end = min(w.start_date for w in windows), windows[0].end_date
             print(
                 f"  persist: repairing {len(report.conflicts)} conflict(s) via "
-                f"/transactions/get [{win.start_date} .. {win.end_date}]"
+                f"/transactions/get [{start} .. {end}]"
             )
-            fresh = fetch_window(get_client(), load_tokens(), win.start_date, win.end_date)
+            fresh = fetch_window(get_client(), load_tokens(), start, end)
             merged = persister.merge_golden(merged, fresh)
             fresh_ids = {r.get("transaction_id") for r in fresh}
             unresolved = sorted(set(report.conflicts) - fresh_ids)
