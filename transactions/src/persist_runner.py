@@ -16,9 +16,9 @@ import sys
 
 import persister
 
-from .fetch_transactions import CSV_COLUMNS, get_account_meta, txn_to_row
 from .fetch_window import fetch_window
 from .plaid_client import DATA_DIR, SECRETS_DIR, get_client, load_raw_store, load_tokens
+from .projection import CSV_COLUMNS, get_account_meta, txn_to_row
 
 # Default home of the durable store: this repo's data/ dir (gitignored, 0700) —
 # alongside the raw xz archive it is derived from.

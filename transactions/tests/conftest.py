@@ -10,6 +10,7 @@ import pytest
 
 import src.fetch_transactions as fetch_transactions
 import src.plaid_client as plaid_client
+import src.projection as projection
 
 
 @pytest.fixture
@@ -30,7 +31,8 @@ def state(tmp_path, monkeypatch):
     monkeypatch.setattr(plaid_client, "RAW_FILE", paths.raw)
     monkeypatch.setattr(plaid_client, "OVERFETCH_STATE_FILE", paths.overfetch_state)
     monkeypatch.setattr(plaid_client, "OVERFETCH_LOG_FILE", paths.overfetch_log)
-    # fetch_transactions imported CSV_FILE / RAW_FILE into its own namespace.
+    # Names these modules imported into their own namespace.
+    monkeypatch.setattr(projection, "CSV_FILE", paths.csv)
     monkeypatch.setattr(fetch_transactions, "CSV_FILE", paths.csv)
     monkeypatch.setattr(fetch_transactions, "RAW_FILE", paths.raw)
     return paths

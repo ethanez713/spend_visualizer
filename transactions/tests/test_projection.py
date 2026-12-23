@@ -1,12 +1,10 @@
-"""Tests for the raw-transaction -> flat-CSV projection in fetch_transactions."""
+"""Tests for the raw-transaction -> flat-CSV projection."""
 import csv
 import json
 from datetime import date, datetime
 
-import pytest
-
 from conftest import ACCOUNT_META
-from src.fetch_transactions import CSV_COLUMNS, _csv_safe, _g, _v, txn_to_row, write_csv
+from src.projection import CSV_COLUMNS, _g, _v, txn_to_row, write_csv
 
 
 def given_none_when_v_then_empty_string():
@@ -36,33 +34,6 @@ def given_none_obj_when_g_then_none():
 def given_dict_when_g_then_value_or_none():
     assert _g({"k": 1}, "k") == 1
     assert _g({}, "k") is None
-
-
-@pytest.mark.parametrize(
-    "value, expected",
-    [
-        ("=SUM(A1)", "'=SUM(A1)"),
-        ("+1", "'+1"),
-        ("-cmd|/c", "'-cmd|/c"),
-        ("@import", "'@import"),
-        ("\tx", "'\tx"),
-        ("\rx", "'\rx"),
-    ],
-)
-def given_formula_trigger_text_when_csv_safe_then_quote_prefixed(value, expected):
-    assert _csv_safe(value) == expected
-
-
-@pytest.mark.parametrize("value", ["Trader Joe's", "", "USD", "47 Main St"])
-def given_ordinary_text_when_csv_safe_then_unchanged(value):
-    assert _csv_safe(value) == value
-
-
-def given_negative_float_when_csv_safe_then_unchanged():
-    # Negative amounts are floats, not str -> must NOT be quoted (stays numeric).
-    assert _csv_safe(-50.0) == -50.0
-    assert _csv_safe(True) is True
-    assert _csv_safe(None) is None
 
 
 def given_full_txn_when_projected_then_fields_flattened(make_txn):

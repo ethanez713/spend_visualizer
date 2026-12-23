@@ -17,11 +17,15 @@ production data, up to **10 connected banks (Items)**.
 ├── requirements.txt            # pinned runtime deps  (requirements-dev.txt = test deps)
 ├── src/
 │   ├── app.py                  # Flask backend for the Plaid Link flow
-│   ├── fetch_transactions.py   # core: /transactions/sync → transactions.csv
+│   ├── fetch_transactions.py   # core: /transactions/sync → raw store, then the steps below
+│   ├── fetch_window.py         # bounded /transactions/get repair fetch
+│   ├── overfetch.py            # 90-day safety net, every ~30 days
+│   ├── persist_runner.py       # reconcile → golden repair → durable store + Drive push
+│   ├── projection.py           # raw record → flat CSV row
 │   ├── plaid_client.py         # shared client + local-state helpers
 │   └── link.html               # browser page to log into a bank
 ├── tests/                      # pytest suite (offline, deterministic)
-├── requirements-persist.txt    # durable-persist extras: persister (editable) + Drive libs
+├── requirements-persist.txt    # Drive client libs for persister
 └── .secrets/                   # git-ignored, 0700: secrets only (stays with the code)
     ├── .env                    # your Plaid credentials (0600)
     └── tokens.json             # access_token + item_id + institution + owner per bank
@@ -42,10 +46,6 @@ production data, up to **10 connected banks (Items)**.
 (`.secrets/` also holds the Drive credentials + `drive_state.json` file-id memory once
 the persist step has run — see **Durable persist**.)
 
-`src/` also holds the durable-persist orchestration: `persist_runner.py` (reconcile →
-golden repair → durable store + Drive push) and `fetch_window.py` (the bounded
-`/transactions/get` repair fetch). See **Durable persist** below.
-
 Run the tool from the project root via the two shims (`app.py`, `fetch_transactions.py`);
 the importable code lives in `src/`.
 
@@ -62,10 +62,10 @@ regenerate it after a deliberate pin bump:
 `pip install pip-tools && pip-compile --generate-hashes --allow-unsafe
 requirements.txt requirements-persist.txt requirements-dev.txt -o requirements.lock.txt`.
 
-`.secrets/.env` is already created with your Production credentials and `PLAID_ENV=production`.
-(See `.env.example` for the format. The `.secrets/` directory holds all secrets,
-git-ignored and locked to `0700`. All DATA lives outside this repo under the data
-root — the monorepo-root `data_root` file, default `~/finance_data`.)
+Copy `.env.example` to `.secrets/.env` and fill in your Plaid keys. The `.secrets/`
+directory holds all secrets, git-ignored and locked to `0700`. All data lives outside
+this repo under the data root (the monorepo-root `data_root` file, default
+`~/finance_data`).
 
 ## Step 1 — Link your banks
 
@@ -239,7 +239,7 @@ Add this line:
 Verify it works first by running the wrapper by hand:
 
 ```bash
-./run_fetch.sh && tail -n 20 data/logs/fetch.log
+./run_fetch.sh && tail -n 20 <data root>/transactions/data/logs/fetch.log
 ```
 
 > **WSL note:** cron is not started automatically in WSL. Start it once per boot
