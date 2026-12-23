@@ -34,7 +34,7 @@ from config_io import COMPLETE_MONTHS, MONTHS_WITH_DATA, Budget, Offset
 from cube import Cube, GroupingSpec
 from periods import CUSTOM, averaging_months, month_end, month_span, preset_range
 from ledger import load_ledger, monthly_pivot as ledger_monthly_pivot
-from viz import sanitize_for_csv, style_table, table_height
+from viz import md_text, sanitize_for_csv, style_table, table_height
 
 
 LEDGER_SOURCE, MODEL_SOURCE = "Converter ledger", "Budget model"
@@ -164,7 +164,7 @@ def _add_legacy(pivot: pd.DataFrame, rows: pd.DataFrame, spec: GroupingSpec) -> 
                                  date_from=spec.date_from, date_to=spec.date_to)
     if extra.empty:
         return pivot
-    return extra if pivot.empty else pivot.add(extra, fill_value=0.0)
+    return extra if pivot.empty else add_pivots(pivot, extra)
 
 
 def _adjustments_panel(cube: Cube, spec: GroupingSpec, categories: list[str]) -> None:
@@ -325,7 +325,7 @@ def render(cube: Cube, spec: GroupingSpec, budget: Budget, window: int) -> None:
             "_hidden": state.is_hidden("tier1", cat),
         })
     table = pd.DataFrame(rows)
-    table = table[(table[avg_col] > 0) | (table[year_col] > 0)
+    table = table[(table[avg_col] != 0) | (table[year_col] != 0)
                   | table["Goal"].notna()].reset_index(drop=True)
 
     indexed = table.drop(columns="_hidden").set_index("Category")
@@ -432,8 +432,7 @@ def _export_buttons(summary: pd.DataFrame, pivot: pd.DataFrame) -> None:
         file_name="budget_vs_actual.csv", mime="text/csv", width="stretch",
     )
     if not pivot.empty:
-        grid = pivot.round(2).reset_index().rename(columns={"budget_cat": "Category",
-                                                            "category": "Category"})
+        grid = pivot.round(2).rename_axis("Category").reset_index()
         c2.download_button(
             "Monthly grid CSV",
             sanitize_for_csv(grid).to_csv(index=False),

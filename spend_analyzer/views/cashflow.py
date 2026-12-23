@@ -46,7 +46,8 @@ def render(cube: Cube, spec: GroupingSpec, earliest: date, anchor: date) -> None
     c[3].metric("Saved", f"{net / income * 100:.0f}% of income" if income > 0 else "—")
 
     if view == "Over time":
-        _over_time(periods, timeframe, earliest, anchor)
+        date_from, date_to = (date.fromisoformat(d) for d in spec.bounds())
+        _over_time(periods, timeframe, max(earliest, date_from), min(anchor, date_to))
     else:
         _sankey(cube, base, income, spend)
 
@@ -81,7 +82,7 @@ def _period_bounds(row, timeframe: str) -> tuple[date, date]:
 
 
 def partial_periods(periods: pd.DataFrame, timeframe: str, earliest: date, anchor: date) -> pd.Series:
-    """True where the archive covers a period only in part. Strict, unlike the Budget tab's
+    """True where the days from ``earliest`` to ``anchor`` cover a period only in part. Strict, unlike the Budget tab's
     averaging tolerance: the missing days are the ones a paycheck lands on."""
     bounds = [_period_bounds(row, timeframe) for _, row in periods.iterrows()]
     return pd.Series([earliest > first or anchor < last for first, last in bounds],
@@ -126,8 +127,8 @@ def _over_time(p: pd.DataFrame, timeframe: str, earliest: date, anchor: date) ->
                       yaxis=dict(tickprefix="$", tickformat=",.0f"))
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
     if partial.any():
-        st.caption("Lighter bars cover part of a month; their income and savings rate are not "
-                   "comparable with settled months.")
+        st.caption("Lighter bars are only partly inside the dates shown; their income and savings "
+                   "rate are not comparable with whole ones.")
 
     labels = [f"{period} ({_coverage_note(*_period_bounds(row, timeframe), earliest, anchor)})" if is_partial
               else period for period, is_partial, (_, row) in zip(p["period"], partial, p.iterrows())]
@@ -158,6 +159,8 @@ def _sankey(cube: Cube, base: dict, income: float, spend: float) -> None:
     sources = sources[sources["income"] > 0]
     uses = cube.rollup(GroupingSpec(group_by=["tier1"], measures=["spend"],
                                     order_by="spend", **base))
+    # More money back than spent: those categories bring money in, so they join the sources.
+    refunded = -float(uses.loc[uses["spend"] < 0, "spend"].sum())
     uses = uses[uses["spend"] > 0]
     if sources.empty or uses.empty:
         st.info("This view needs both income and spending in the period.")
@@ -173,6 +176,8 @@ def _sankey(cube: Cube, base: dict, income: float, spend: float) -> None:
 
     for _, r in sources.iterrows():
         src.append(node(str(r["tier2"]), theme.INCOME)); dst.append(0); val.append(r["income"])
+    if refunded:
+        src.append(node("Net refunds", theme.INCOME)); dst.append(0); val.append(refunded)
     if spend > income:
         src.append(node("From savings", theme.OTHER)); dst.append(0); val.append(spend - income)
     palette = theme.series_colors(top["tier1"].tolist())
@@ -184,7 +189,7 @@ def _sankey(cube: Cube, base: dict, income: float, spend: float) -> None:
     if income > spend:
         src.append(0); dst.append(node("Saved", theme.INCOME)); val.append(income - spend)
 
-    total = max(income, spend)
+    total = max(income, spend) + refunded
     fig = go.Figure(go.Sankey(
         arrangement="snap",
         node=dict(label=[f"{n} · {money(v)}" for n, v in zip(labels, _node_values(labels, src, dst, val, total))],

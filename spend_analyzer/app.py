@@ -156,8 +156,12 @@ def _sidebar_filters(cube: Cube, df) -> tuple[GroupingSpec, date, date]:
         # whole app until the second click. Keep the full range until both ends exist.
         if isinstance(picked, (list, tuple)) and len(picked) == 2:
             date_from, date_to = picked
-    date_from = max(date_from, earliest)
-    sb.caption(f"{date_from:%-d %b %Y} – {date_to:%-d %b %Y}")
+    if date_to < earliest:
+        sb.caption(f"Nothing that early: the archive starts {earliest:%-d %b %Y}.")
+        date_from = date_to
+    else:
+        date_from = max(date_from, earliest)
+        sb.caption(f"{date_from:%-d %b %Y} – {date_to:%-d %b %Y}")
 
     filters: dict = {}
     flow = sb.radio("Flow", list(_FLOW_LABELS), horizontal=True,

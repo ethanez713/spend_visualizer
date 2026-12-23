@@ -14,10 +14,12 @@ import recurring
 import state
 import theme
 from cube import Cube, GroupingSpec
+from periods import add_months
 from viz import blank_if_missing, md_text, money, money_md, plural, rows_key, style_table, table_height
 from views._widgets import fix_categorization, hide_button, transaction_detail
 
 _TOP_MERCHANTS = 40
+RECURRING_MONTHS = 12
 
 
 def _merchant_table(rows: pd.DataFrame) -> pd.DataFrame:
@@ -27,7 +29,7 @@ def _merchant_table(rows: pd.DataFrame) -> pd.DataFrame:
         Logo=("logo_url", "first"),
         Category=("tier1", "first"),
         Total=("spend", "sum"),
-        Visits=("count", "sum"),
+        Visits=("refund", lambda refunds: int((~refunds).sum())),
         First=("date_resolved", "min"),
         Last=("date_resolved", "max"),
         _mid=("merchant_id", "first"),
@@ -172,6 +174,7 @@ def _merchant_detail(rows: pd.DataFrame, pick: str, all_rows: pd.DataFrame) -> N
 
 def _recurring(rows: pd.DataFrame, anchor: date) -> None:
     st.subheader("Recurring and subscriptions")
+    st.caption(f"From the last {RECURRING_MONTHS} months of the archive, whatever period is selected.")
     rec = rows[(rows["recurrence"] == "recurring") & ~rows["hidden"]]
     if rec.empty:
         st.caption("No recurring merchants detected for these filters.")

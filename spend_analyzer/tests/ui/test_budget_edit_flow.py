@@ -215,3 +215,29 @@ def test_given_no_filter_when_transactions_opened_then_bulk_edit_waits_for_one(b
     widget(at.text_input, key="txn_search").set_value("a").run()
 
     assert any("Set the budget category" in e.label for e in at.expander)
+
+
+def test_given_a_category_with_more_money_back_than_out_when_budget_opens_then_the_total_counts_it(
+        boot_app, isolate_writes, cube_df):
+    import budget_edits
+    last_day = date.fromisoformat(cube_df["date_resolved"].max()[:10])
+    budget_edits.append_edits([budget_edits.build_adjustment(
+        day=(month_start(last_day) - timedelta(days=1)).isoformat(), description="Settlement",
+        category="Refund pool", amount=-900.0)])
+
+    at = _model_source(boot_app)
+
+    table = _budget_table(at)
+    average = next(c for c in table.columns if c.endswith("mo Avg"))
+    assert table.loc["Refund pool", average] < 0
+
+
+def test_given_a_search_when_a_phrase_rule_is_chosen_then_the_archive_wide_count_is_shown(
+        boot_app, cube_df):
+    merchant = cube_df.loc[cube_df["flow"] == "spend", "name"].mode().iat[0]
+    total = int(cube_df["name"].str.upper().eq(merchant.upper()).sum())
+    at = _search(boot_app, merchant)
+    widget(at.radio, key="txn_budget_scope").set_value("description")
+    at.run()
+    note = next(c.value for c in at.caption if c.value.startswith("This rule covers"))
+    assert int(note.split()[3].replace(",", "")) >= total

@@ -44,15 +44,19 @@ def test_given_projects_configured_when_budget_opens_then_the_panel_and_grid_ren
     assert "Monthly grid" in [e.label for e in at.expander]
 
 
-def test_given_offset_toggle_off_when_budget_rerenders_in_either_source_then_source_row_is_gone(
-        monkeypatch, tmp_path, boot_app):
-    _no_history(monkeypatch, tmp_path)
+def _with_converter_ledger(monkeypatch, tmp_path, **settings) -> None:
     ledger = tmp_path / "ledger.csv"
     ledger.write_text("Source,Date,Description,Category,Debit,Credit,Debit Less Credit,Account,Note\n"
                       "A,01/05/2026,Tacos,Dining Out,$10.00,,$10.00,,\n")
-    budget = Budget(goals={"Dining Out": 1.0}, ledger_csv=str(ledger),
-                    offsets=[Offset("Venmo - Income", {"Dining Out": 0.5, "Travel": 0.5})])
+    budget = Budget(goals={"Dining Out": 1.0}, ledger_csv=str(ledger), **settings)
     monkeypatch.setattr(config_io, "load_budget", lambda *a, **k: budget)
+
+
+def test_given_offset_toggle_off_when_budget_rerenders_in_either_source_then_source_row_is_gone(
+        monkeypatch, tmp_path, boot_app):
+    _no_history(monkeypatch, tmp_path)
+    _with_converter_ledger(monkeypatch, tmp_path,
+                           offsets=[Offset("Venmo - Income", {"Dining Out": 0.5, "Travel": 0.5})])
 
     at = boot_app("Budget")
     for source in ("Converter ledger", "Budget model"):
@@ -136,7 +140,9 @@ def test_given_imported_months_when_default_period_reaches_back_then_they_count_
 def test_given_the_converter_ledger_selected_when_history_is_imported_then_it_is_not_mixed_in(
         monkeypatch, tmp_path, boot_app, cube_df):
     _imported_history(monkeypatch, tmp_path, cube_df)
+    _with_converter_ledger(monkeypatch, tmp_path)
 
     at = boot_app("Budget")
+    assert widget(at.radio, key="budget_source").value == "Converter ledger"
 
     assert "Wedding" not in _budget_table(at).index

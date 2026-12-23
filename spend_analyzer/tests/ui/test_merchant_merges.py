@@ -96,3 +96,10 @@ def test_given_two_subscriptions_under_one_name_when_merchants_opens_then_both_a
 
     schedule = next(d.value for d in at.dataframe if "Next expected" in d.value.columns)
     assert (schedule["Merchant"] == ids.idxmax()).sum() == ids.max()
+
+
+def test_given_an_earlier_period_when_merchants_opens_then_subscriptions_are_not_overdue(boot_app):
+    at = boot_app("Merchants")
+    now = next(m.value for m in at.metric if m.label == "Overdue")
+    widget(at.selectbox, key="period_preset").set_value("Last month").run()
+    assert next(m.value for m in at.metric if m.label == "Overdue") == now

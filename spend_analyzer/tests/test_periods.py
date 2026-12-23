@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from periods import add_months, preset_range, previous_period
+from periods import add_months, covered_from, preset_range, previous_period
 
 ANCHOR, EARLIEST = date(2026, 9, 29), date(2024, 10, 3)
 
@@ -60,3 +60,9 @@ def test_given_months_in_one_or_two_years_when_spanned_then_year_appears_only_wh
     from periods import month_span
     assert month_span(["2026-04", "2026-09"]) == "Apr–Sep"
     assert month_span(["2025-11", "2026-03"]) == "Nov 2025–Mar 2026"
+
+
+def test_a_period_is_covered_only_when_the_archive_starts_within_a_few_days_of_it():
+    assert covered_from(date(2026, 1, 1), earliest=date(2025, 6, 9))
+    assert covered_from(date(2026, 1, 1), earliest=date(2026, 1, 3))
+    assert not covered_from(date(2026, 1, 1), earliest=date(2026, 1, 28))

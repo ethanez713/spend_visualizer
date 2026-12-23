@@ -133,6 +133,7 @@ class Cube:
             group_by=[], filters=spec.filters,
             date_from=spec.date_from, date_to=spec.date_to,
             measures=["spend", "income", "count", "net"], order_by=None,
+            include_hidden=spec.include_hidden,
         )
         where, params = self._where(flat)
         sql = (

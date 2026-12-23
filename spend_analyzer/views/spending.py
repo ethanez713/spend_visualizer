@@ -247,7 +247,7 @@ def _transaction_list(cube: Cube, budget: Budget, rows: pd.DataFrame, root: list
     else:
         st.caption("Filter the rows above to set a budget category in bulk.")
     export = out[[c for c in _EXPORT_COLS if c in out.columns]]
-    st.download_button(f"Download {plural(len(out), 'row')} as CSV · {money(out['display_amount'].sum())}",
+    st.download_button(f"Download {plural(len(out), 'row')} as CSV · {money(net_amount(out))}",
                        sanitize_for_csv(export).to_csv(index=False),
                        file_name="transactions.csv", mime="text/csv")
 

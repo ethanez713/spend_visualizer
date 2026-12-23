@@ -194,3 +194,15 @@ def test_given_yaml_without_or_with_offsets_enabled_when_loaded_then_default_is_
 
 def test_given_a_pivot_when_its_months_are_spanned_then_first_and_last_day_of_them():
     assert grid_months(_pivot(a=[1.0, 2.0])) == ("2026-04-01", "2026-05-31")
+
+
+def test_given_imported_months_without_a_category_when_added_then_they_count_as_zero_in_its_average():
+    from cube import GroupingSpec
+    from views.budget import _add_legacy
+    archive = pd.DataFrame({"2026-02": {"Groceries": 90.0}})
+    imported = pd.DataFrame([{"person": "A", "date": "2026-01-05", "month": "2026-01",
+                              "category": "Travel", "spend": 40.0}])
+
+    pivot = _add_legacy(archive, imported, GroupingSpec())
+
+    assert pivot.loc["Groceries"].mean() == 45.0 and pivot.loc["Travel"].mean() == 20.0

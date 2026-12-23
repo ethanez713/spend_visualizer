@@ -75,6 +75,11 @@ def previous_period(date_from: date, date_to: date) -> tuple[date, date]:
 EDGE_TOLERANCE_DAYS = 3
 
 
+def covered_from(start: date, earliest: date) -> bool:
+    """Whether an archive beginning on ``earliest`` holds a period beginning on ``start``."""
+    return earliest <= start + timedelta(days=EDGE_TOLERANCE_DAYS)
+
+
 def complete_months(date_from: date, date_to: date) -> list[str]:
     """`YYYY-MM` keys of the months a range covers end to end. A month the range
     only clips (the archive's first month, the month in progress) would pull a

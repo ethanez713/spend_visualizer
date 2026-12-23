@@ -55,7 +55,7 @@ def test_given_two_annualized_figures_when_opened_then_each_says_what_it_measure
 
 def test_given_a_month_in_progress_when_cash_flow_opens_then_it_is_labelled_partial(boot_app):
     at = boot_app("Cash flow")
-    assert any("Lighter bars cover part of a month" in c.value for c in at.caption)
+    assert any("Lighter bars are only partly inside" in c.value for c in at.caption)
     assert any("(to " in str(label) for d in at.dataframe for label in d.value.index)
     for timeframe in ("Quarter", "Year"):
         widget(at.radio, key="cash_timeframe").set_value(timeframe).run()

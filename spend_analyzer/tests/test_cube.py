@@ -78,3 +78,11 @@ def test_avg_ticket_divides_by_spend_rows_only():
     assert out.loc[0, "count"] == 4          # every row in the group
     assert out.loc[0, "avg_ticket"] == 20.0  # but only the 2 spend rows average
     assert "_spend_rows" not in out.columns
+
+
+def test_total_counts_hidden_rows_only_when_asked():
+    rows = pd.DataFrame([{"spend": s, "income": 0.0, "count": 1, "flow": "spend", "hidden": h,
+                          "date_resolved": "2026-01-01"} for s, h in ((10.0, False), (5.0, True))])
+    cube = Cube(rows)
+    assert cube.total(GroupingSpec())["spend"] == 10.0
+    assert cube.total(GroupingSpec(include_hidden=True))["spend"] == 15.0

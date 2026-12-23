@@ -11,7 +11,7 @@ import insights
 import page_nav
 import theme
 from cube import Cube, GroupingSpec
-from periods import add_months, month_start, previous_period
+from periods import add_months, covered_from, month_start, previous_period
 from viz import money, money_md, plural, style_table, table_height
 from views._widgets import transaction_detail
 
@@ -33,7 +33,7 @@ def render(cube: Cube, spec: GroupingSpec, earliest: date, anchor: date, todo: l
         return
     current = tuple(date.fromisoformat(d) for d in spec.bounds())
     previous = previous_period(*current)
-    has_previous = previous[0] >= month_start(earliest)
+    has_previous = covered_from(previous[0], earliest)
 
     _headline(rows, current, previous if has_previous else None)
     st.divider()
@@ -113,10 +113,12 @@ def _pace(rows: pd.DataFrame, anchor: date) -> None:
         st.caption(f"{money_md(so_far)} through day {anchor.day}. "
                    f"The archive has no data for {ref_name}.")
         return
-    same_point = float(ref.get(min(anchor.day, int(ref.index.max())), ref.iloc[-1]))
-    diff = so_far - same_point
+    # The reference month can be shorter than this one, so both are read on a day both have.
+    day = min(anchor.day, int(ref.index.max()))
+    diff = float(this.loc[day]) - float(ref.loc[day])
+    point = "at the same point" if day == anchor.day else f"at day {day}"
     st.caption(f"{money_md(so_far)} through day {anchor.day}, {money_md(abs(diff))} "
-               f"{'more' if diff > 0 else 'less'} than {ref_name} at the same point.")
+               f"{'more' if diff > 0 else 'less'} than {ref_name} {point}.")
 
 
 def _changes(rows, current, previous, earliest, anchor) -> None:
@@ -126,7 +128,7 @@ def _changes(rows, current, previous, earliest, anchor) -> None:
         # date against the same days of last month is the comparison that always exists.
         current = (month_start(anchor), anchor)
         previous = previous_period(*current)
-        if previous[0] < month_start(earliest):
+        if not covered_from(previous[0], earliest):
             st.caption("The archive holds a single month, so there is nothing to compare.")
             return
     spend = rows[rows["flow"] == "spend"]
