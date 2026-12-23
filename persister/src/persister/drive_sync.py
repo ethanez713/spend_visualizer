@@ -118,7 +118,7 @@ class AppendOnlyError(PermissionError):
 
 
 class DrivePullError(RuntimeError):
-    """A remote IS known (file_id remembered) but its content could not be fetched.
+    """The remote's content, or whether there is one, could not be determined.
 
     Callers must treat this as "remote state unknown" and STOP any reconcile-then-push
     flow: silently proceeding as if there were no remote would rebuild stores without
@@ -200,14 +200,21 @@ class DriveSync:
         self._service = None
 
     def _load_state(self) -> dict:
+        """The remembered file ids; ``{}`` only when nothing was ever remembered.
+
+        An unreadable state file raises: read as empty it would mean "never pushed", so
+        the next push would create a second Drive file and orphan the real history.
+        """
         if not os.path.exists(self.state_path):
             return {}
         try:
             with open(self.state_path, encoding="utf-8") as f:
                 data = json.load(f)
-            return data if isinstance(data, dict) else {}
-        except (OSError, json.JSONDecodeError):
-            return {}
+        except (OSError, ValueError) as e:
+            raise DrivePullError(f"cannot read the Drive file ids in {self.state_path}: {e}") from e
+        if not isinstance(data, dict):
+            raise DrivePullError(f"{self.state_path} does not hold a map of file ids")
+        return data
 
     def _save_state(self, state: dict) -> None:
         os.makedirs(self.secrets_dir, mode=0o700, exist_ok=True)
@@ -261,9 +268,10 @@ class DriveSync:
 
         Returns None ONLY when no file_id is remembered yet (nothing ever pushed —
         genuinely no remote). When a remote IS known but cannot be fetched (service
-        unavailable, API error), raises :class:`DrivePullError`: reconcile flows must
-        not mistake a transient failure for an empty remote, or remote-only durable
-        history silently drops out of the rebuilt stores and the next push.
+        unavailable, API error), or the file-id memory is unreadable, raises
+        :class:`DrivePullError`: reconcile flows must not mistake a transient failure for
+        an empty remote, or remote-only durable history silently drops out of the rebuilt
+        stores and the next push.
         """
         file_id = self._file_id()
         if not file_id:
@@ -332,10 +340,10 @@ class DriveSync:
         revision here, so this is the audit trail / rollback menu. Returns ``[]`` if
         nothing has been pushed yet or on any error (never raises).
         """
-        file_id = self._file_id()
-        if not file_id:
-            return []
         try:
+            file_id = self._file_id()
+            if not file_id:
+                return []
             service = self._get_service()
             if service is None:
                 return []
@@ -368,10 +376,10 @@ class DriveSync:
         (never raises). Drive returns whole-revision content, not diffs — to diff two
         revisions, ``load_jsonl_bytes`` each and pass them to ``reconcile``.
         """
-        file_id = self._file_id()
-        if not file_id:
-            return None
         try:
+            file_id = self._file_id()
+            if not file_id:
+                return None
             service = self._get_service()
             if service is None:
                 return None

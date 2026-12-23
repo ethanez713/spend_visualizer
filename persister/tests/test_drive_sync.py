@@ -167,6 +167,23 @@ def given_service_unavailable_on_known_remote_when_pull_then_raises_pull_error(t
         ds.pull()
 
 
+@pytest.mark.parametrize("content", ["{ truncated", "[]"])
+def given_unreadable_file_id_memory_when_pull_then_raises_pull_error(tmp_path, content):
+    # Reading it as "nothing was ever pushed" would drop remote-only history.
+    (tmp_path / "drive_state.json").write_text(content)
+    ds = _make(tmp_path, FakeService())
+    with pytest.raises(DrivePullError):
+        ds.pull()
+
+
+def given_unreadable_file_id_memory_when_push_then_no_second_drive_file(tmp_path):
+    (tmp_path / "drive_state.json").write_text("{ truncated")
+    fake = FakeService()
+    assert _make(tmp_path, fake).push(_local_file(tmp_path)) is None
+    assert "create" not in [c[0] for c in fake.calls]
+    assert (tmp_path / "drive_state.json").read_text() == "{ truncated"
+
+
 def given_service_error_when_push_then_none_not_raise(tmp_path):
     ds = _make(tmp_path, BrokenService())
     assert ds.push(_local_file(tmp_path)) is None
