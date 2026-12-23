@@ -57,7 +57,9 @@ def test_given_pending_excluded_and_edited_rows_when_exported_then_only_settled_
     log = tmp_path / "manual_edits.jsonl"
     edits = [budget_edits.build_edit(coffee, scope="transaction", exclude=True),
              budget_edits.build_edit(kettle, scope="transaction", category="Travel", note="=trip"),
-             budget_edits.build_edit(zelle, scope="transaction", category="Rent")]
+             budget_edits.build_edit(zelle, scope="transaction", category="Rent"),
+             budget_edits.build_adjustment(day="2026-04-09", description="Cash for movers",
+                                           category="House", amount=60.0, person="Alex Rivera")]
     log.write_text("".join(json.dumps(edit) + "\n" for edit in edits), encoding="utf-8")
     accounts = tmp_path / "accounts.yaml"
     accounts.write_text(
@@ -74,7 +76,7 @@ def test_given_pending_excluded_and_edited_rows_when_exported_then_only_settled_
     assert list(loaded[0]) == ["Source", "Date", "Description", "Category", "Debit", "Credit",
                                "Debit Less Credit", "Account", "Note"]
     by_desc = {row["Description"]: row for row in loaded}
-    assert set(by_desc) == {"Green Valley Market", "Copper Kettle", "Zelle to Landlord"}
+    assert set(by_desc) == {"Green Valley Market", "Copper Kettle", "Zelle to Landlord", "Cash for movers"}
     market = by_desc["Green Valley Market"]
     assert market["Date"] == "04/02/2026" and market["Category"] == "Groceries"
     assert market["Source"] == "Alex Rivera" and market["Account"] == "Travel Rewards Card"
@@ -84,6 +86,9 @@ def test_given_pending_excluded_and_edited_rows_when_exported_then_only_settled_
     assert by_desc["Copper Kettle"]["Note"] == "'=trip"
     assert by_desc["Zelle to Landlord"]["Category"] == "Rent"
     assert by_desc["Zelle to Landlord"]["Debit Less Credit"] == "$100.00"
+    movers = by_desc["Cash for movers"]
+    assert (movers["Date"], movers["Category"], movers["Debit Less Credit"], movers["Source"]) == (
+        "04/09/2026", "House", "$60.00", "Alex Rivera")
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
 
 
