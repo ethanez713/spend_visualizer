@@ -37,6 +37,7 @@ import os
 import sys
 import tempfile
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -456,11 +457,11 @@ def _reconcile_adjustments(wanted: dict[str, list[tuple[str, dict]]], unreadable
             counts["adjustments"] += 1
 
     shown: Counter = Counter()
-    for file_id, rows in heads.items():
-        for row in rows:
-            chosen = _hand_typed(row)
-            if chosen and (file_id, _clean(row.get(_TRANSACTION_ID))) not in index.rows:
-                shown[(file_id, *_adjustment_key(chosen))] += 1
+    for file_id, head in heads.items():
+        for row in head:
+            typed = _hand_typed(row)
+            if typed and (file_id, _clean(row.get(_TRANSACTION_ID))) not in index.rows:
+                shown[(file_id, *_adjustment_key(typed))] += 1
 
     revoked = {}
     for key, entries in leftover.items():
@@ -715,7 +716,7 @@ def _merge(cells: dict[tuple[str, str], _Cell], *, index: _Index, raw: dict[str,
 
 def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
          raw_records, overrides: dict[str, dict], known_categories, *,
-         heads: dict[str, list[dict]] | None = None, imported: list[dict] = ()) -> SyncPlan:
+         heads: dict[str, list[dict]] | None = None, imported: Sequence[dict] = ()) -> SyncPlan:
     """Three-way merge. Pure: every input is a value, nothing is read or written.
 
     ``raw_records`` is ``{transaction_id: raw record}`` (or a list of those records).
@@ -741,7 +742,8 @@ def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
 
     index = _index_manifest(manifest)
     shown = index.shown()
-    added, changed = [], []
+    added: list[dict] = []
+    changed: list[dict] = []
     for edit in edits:
         (added if "row_added" in (edit.get("edit_types") or []) else changed).append(edit)
     wanted, unreadable = _wanted_adjustments(added, index, raw, known, conflicts, counts)
