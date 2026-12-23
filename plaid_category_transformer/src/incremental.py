@@ -74,11 +74,26 @@ class Delta:
     changed: list[str] = field(default_factory=list)
 
 
+# What a reviewer judges a row by. Plaid revises other fields (a logo, its own category)
+# on rows whose verdict still stands.
+_JUDGED_FIELDS = ("account_id", "amount", "name", "original_description", "merchant_name",
+                  "merchant_entity_id")
+
+
+def same_purchase(prev: dict, rec: dict) -> bool:
+    """Whether a verdict reached on ``prev`` still applies to its raw row ``rec``."""
+    return all(prev.get(name) == rec.get(name) for name in _JUDGED_FIELDS)
+
+
 def _human_settled(prev: dict, rec: dict) -> bool:
-    """A row whose category a person chose in review and whose Plaid data has not changed
-    since (a changed row is re-audited like any other)."""
-    return (prev.get("category_update_step") == "review"
-            and prev.get(SOURCE_HASH_FIELD) in (None, source_hash(rec)))
+    return prev.get("category_update_step") == "review" and same_purchase(prev, rec)
+
+
+def _with_verdict_of(prev: dict, rec: dict) -> dict:
+    """``rec``'s Plaid data under ``prev``'s category and review columns."""
+    return {**rec, **{name: prev[name] for name in NEW_COLUMNS if name in prev},
+            "personal_finance_category": prev.get("personal_finance_category"),
+            SOURCE_HASH_FIELD: source_hash(rec)}
 
 
 def classify(input_store: dict[str, dict], prior_store: dict[str, dict],
@@ -88,8 +103,9 @@ def classify(input_store: dict[str, dict], prior_store: dict[str, dict],
     Each input row is NEW (no prior), CHANGED (prior hash differs), or UNCHANGED (hash
     matches → carried over). A prior row absent from the input is REMOVED. ``full=True``
     forces every input row through the audit (re-categorize everything, e.g. after editing
-    the rules) while still computing removals; rows a human settled in review, with
-    unchanged Plaid data, are carried over instead.
+    the rules) while still computing removals. Either way a row a human settled in review is
+    carried over while it is still the same purchase: that pick lives only in the store, so
+    rebuilding the row from Plaid's raw one would lose it.
 
     A prior row that predates content hashing (no ``source_content_hash``) is adopted as the
     baseline *without* re-auditing — its current input content becomes its stamped hash — so
@@ -103,10 +119,8 @@ def classify(input_store: dict[str, dict], prior_store: dict[str, dict],
 
     for tid, rec in input_store.items():
         prev = prior_store.get(tid)
-        if full and prev is not None and _human_settled(prev, rec):
-            # A re-audit rebuilds machine decisions from Plaid's raw row; a human's pick
-            # in --review lives only in the store, so rebuilding it would lose it.
-            carryover[tid] = {**prev, SOURCE_HASH_FIELD: source_hash(rec)}
+        if prev is not None and _human_settled(prev, rec):
+            carryover[tid] = _with_verdict_of(prev, rec)
             continue
         if full or prev is None:
             to_process[tid] = rec

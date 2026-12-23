@@ -138,6 +138,19 @@ def apply_verdicts(store: dict[str, dict], verdicts: list[dict]) -> dict:
     return summary
 
 
+def carry_claude_review(prev: dict, rec: dict) -> None:
+    """Keep what Claude said about a row that is being rebuilt from Plaid's raw one: that it
+    looked, and its suggestion while a person has yet to decide on it."""
+    if not prev.get("claude_audited_at"):
+        return
+    ensure_new_columns(rec)
+    rec["claude_audited_at"] = prev["claude_audited_at"]
+    if prev.get("category_review_flag") and prev.get("category_review_source") == CLAUDE_SOURCE:
+        set_review_flag(rec, prev["category_review_primary"], prev["category_review_detailed"],
+                        prev["category_review_reason"], prev["category_review_confidence"],
+                        CLAUDE_SOURCE)
+
+
 # Mechanical, store-wide checks Claude shouldn't eyeball 500 rows for. Bundled with the
 # review queue so the ritual is a SINGLE judgment pass: Claude reads the rows + these
 # findings together. Each finding is a candidate the human/Claude confirms — never an

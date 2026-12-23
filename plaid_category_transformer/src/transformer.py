@@ -40,7 +40,7 @@ from datetime import datetime
 
 import persister
 
-from .claude_audit import apply_verdicts, export_bundle, load_verdicts
+from .claude_audit import apply_verdicts, carry_claude_review, export_bundle, load_verdicts
 from .config import (
     FLAG_INTRA_PRIMARY_LATERALS,
     INFLOW_PRIMARIES,
@@ -48,7 +48,13 @@ from .config import (
     LLM_ENABLED_BY_DEFAULT,
     TRUSTED_CONFIDENCE_LEVELS,
 )
-from .incremental import HASH_PENDING_LLM, SOURCE_HASH_FIELD, classify, source_hash
+from .incremental import (
+    HASH_PENDING_LLM,
+    SOURCE_HASH_FIELD,
+    classify,
+    same_purchase,
+    source_hash,
+)
 from .llm import CategoryLLM
 from .manual import DEFAULT_EDITS, ManualIndex, apply_manual_edits, load_index, \
     load_intents
@@ -567,6 +573,9 @@ def run(*, input_path: str, out_jsonl: str, out_csv: str, flags_csv: str, log_pa
     refunds = RefundIndex({tid: prior.get(tid, rec) for tid, rec in input_store.items()})
     _, changes, flags = transform(delta.to_process, levels=levels, memory=memory, llm=llm,
                                   manual=manual_index, refunds=refunds)
+    for tid, rec in delta.to_process.items():
+        if tid in prior and same_purchase(prior[tid], rec):
+            carry_claude_review(prior[tid], rec)
 
     # Stamp each processed row's source hash — UNLESS the LLM stage was requested but
     # didn't actually run (Ollama down / crashed): stamping then would mark the rows as
@@ -582,20 +591,8 @@ def run(*, input_path: str, out_jsonl: str, out_csv: str, flags_csv: str, log_pa
     elif defer_llm:
         print("  LLM deferred (--llm-defer) — rows from this run stay pending and "
               "will be audited by the next LLM-enabled run.")
-    # Audit-recency stamping: processed rows are rebuilt from RAW input, so the
-    # stages above re-stamp them even when they reproduce last run's result (e.g.
-    # a nightly --llm-defer re-running rules over an unchanged pending row). That
-    # reprocessing is NOT new work: if the final content matches the prior store's
-    # copy, inherit the prior stamp — otherwise a stale machine's no-op re-runs
-    # would outrank the other machine's real work in the adopt-time resolver.
     for tid, rec in delta.to_process.items():
         rec[SOURCE_HASH_FIELD] = HASH_PENDING_LLM if llm_pending else hashes[tid]
-        prev = prior.get(tid)
-        if (prev is not None and prev.get("category_audited_at")
-                and _audit_content_equal(rec, prev)):
-            rec["category_audited_at"] = prev["category_audited_at"]
-        elif not rec.get("category_audited_at"):
-            stamp_audited_at(rec)       # new/changed row the stages didn't stamp
 
     # Reassemble the full store: carried-over audited rows + freshly audited rows. Rows that
     # vanished upstream are in neither, so they're dropped; dedupe_supersede then drops any
@@ -609,6 +606,21 @@ def run(*, input_path: str, out_jsonl: str, out_csv: str, flags_csv: str, log_pa
     n_auto = len(changes)
     if manual_summary is not None:
         changes = changes + manual_summary["applied"]
+
+    # Audit-recency stamping, once every stage has spoken: processed rows are rebuilt from
+    # RAW input, so the stages re-stamp them even when they reproduce last run's result
+    # (e.g. --full with unchanged rules). That is NOT new work: if the final content matches
+    # the prior store's copy, inherit the prior stamp — otherwise a stale machine's no-op
+    # re-runs would outrank the other machine's real work in the adopt-time resolver.
+    reproduced = set()
+    for tid, rec in delta.to_process.items():
+        prev = prior.get(tid)
+        if prev is not None and _audit_content_equal(rec, prev):
+            reproduced.add(tid)
+            rec["category_audited_at"] = prev.get("category_audited_at")
+        if not rec.get("category_audited_at"):
+            stamp_audited_at(rec)
+    changes = [change for change in changes if change["transaction_id"] not in reproduced]
 
     persister.save_jsonl(out_jsonl, store)
     persister.derive_csv(store, out_csv, COLUMNS, row_fn=row_fn)
