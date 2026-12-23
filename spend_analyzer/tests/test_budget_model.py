@@ -43,7 +43,7 @@ def test_given_dropped_atom_when_assigned_then_none_even_if_a_phrase_or_tier1_wo
 
 def test_given_pinned_phrase_when_assigned_then_it_beats_atom_and_fold():
     model = _model(pinned=(("House", ("wf *",)),))
-    assert model.assign("Merchandise", "GENERAL_MERCHANDISE_OTHER", "WF *ACME HOME 0000") == "House"
+    assert model.assign("Merchandise", "GENERAL_MERCHANDISE_OTHER", "WF ******************") == "House"
 
 
 def test_given_overlapping_pinned_phrases_when_assigned_then_the_first_rule_wins():
