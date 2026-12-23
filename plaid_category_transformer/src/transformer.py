@@ -682,7 +682,7 @@ def _drive_push_outputs(out_jsonl: str, out_csv: str, flags_csv: str,
         if not link:
             sys.exit(f"  Drive: STOP — uploading {name} failed (reason above), so it and "
                      "anything after it were not pushed. The local files are saved; the next "
-                     "Drive-enabled run pushes them.")
+                     "Drive-enabled run pushes them. Without a Drive setup, use --no-drive.")
         print(f"  Drive: pushed {name} → {link}")
 
 

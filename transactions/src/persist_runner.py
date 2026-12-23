@@ -150,4 +150,5 @@ def run_persist(*, do_drive: bool = True, allow_refetch: bool = True,
     if failed_pushes:
         raise SystemExit(
             f"  persist: STOP — the Drive upload of {', '.join(failed_pushes)} failed (reason "
-            "above). The local stores are saved; the next Drive-enabled run uploads them.")
+            "above). The local stores are saved; the next Drive-enabled run uploads them. "
+            "Without a Drive setup, use --no-drive.")
