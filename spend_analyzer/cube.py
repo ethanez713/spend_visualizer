@@ -1,4 +1,4 @@
-"""The OLAP cube + the single parameterized rollup engine (PLAN.md §5, §7).
+"""The OLAP cube + the single parameterized rollup engine.
 
 One engine answers "spend by <any dims> filtered by <any facets>" — every view
 calls this; there is no per-view group-by code. Backed by DuckDB over the
@@ -14,11 +14,6 @@ import pandas as pd
 
 # Hierarchical dimensions -> ordered level columns (shallow -> deep).
 CATEGORY_LEVELS = ["tier0", "tier1", "tier2", "atom", "merchant"]
-GEO_LEVELS = ["geo_scope", "geo_country", "geo_city"]
-# `week` is deliberately absent: an ISO week is not a refinement of a calendar
-# month (see enrich._time_dims). Group on it directly instead of walking it.
-TIME_LEVELS = ["year", "quarter", "month", "dow"]
-
 # Friendly selector label -> column for the category granularity control.
 CATEGORY_LEVEL_BY_NAME = {
     "necessity": "tier0",
@@ -27,9 +22,6 @@ CATEGORY_LEVEL_BY_NAME = {
     "atom": "atom",
     "merchant": "merchant",
 }
-
-# Flat facets safe to group & sum.
-FACETS = ["person", "channel", "account_type", "recurrence", "necessity", "confidence"]
 
 MEASURES_SQL = {
     "spend": "SUM(spend)",
@@ -43,7 +35,7 @@ MEASURES_SQL = {
 
 @dataclass
 class GroupingSpec:
-    """Declarative rollup request (PLAN.md §7.1)."""
+    """Declarative rollup request."""
     group_by: list[str] = field(default_factory=list)        # columns
     filters: dict[str, Any] = field(default_factory=dict)    # col -> value | list
     date_from: Optional[str] = None                          # inclusive ISO
@@ -101,14 +93,8 @@ class Cube:
         select_parts = [f'"{c}"' for c in spec.group_by]
         for m in measures:
             select_parts.append(f"{MEASURES_SQL[m]} AS {m}")
-        # always expose count for avg_ticket convenience
         if "count" not in measures:
             select_parts.append("SUM(count) AS count")
-        # avg_ticket must divide by the SPEND rows only: `count` includes the
-        # group's income and excluded rows, which would deflate the average in
-        # any rollup not already filtered to flow='spend'.
-        select_parts.append(
-            "SUM(CASE WHEN flow = 'spend' THEN 1 ELSE 0 END) AS _spend_rows")
 
         where, params = self._where(spec)
         sql = f"SELECT {', '.join(select_parts)} FROM txns{where}"
@@ -119,13 +105,7 @@ class Cube:
         if spec.limit:
             sql += f" LIMIT {int(spec.limit)}"
 
-        out = self.con.execute(sql, params).df()
-        if "spend" in out.columns:
-            out["avg_ticket"] = out.apply(
-                lambda r: (r["spend"] / r["_spend_rows"]) if r["_spend_rows"] else 0.0,
-                axis=1,
-            )
-        return out.drop(columns=["_spend_rows"])
+        return self.con.execute(sql, params).df()
 
     def total(self, spec: GroupingSpec) -> dict[str, float]:
         """Grand totals (no group_by) for the same filters — for tie-out QC."""
@@ -154,37 +134,3 @@ class Cube:
             f'ORDER BY "{column}"'
         ).df()[column].tolist()
         return vals
-
-
-# Future top-K frontier (PLAN.md §7.3): provably covered by category_path.
-# Implemented now because it powers click-to-zoom depth on the sunburst.
-def topk_frontier(df: pd.DataFrame, k: int, path_col: str = "category_path",
-                  value_col: str = "spend") -> list[tuple]:
-    """Greedy top-K: expand the largest expandable node until K buckets.
-
-    Returns a list of path-prefix tuples identifying each frontier bucket.
-    """
-    # build tree node -> total value (sum over descendants)
-    totals: dict[tuple, float] = {}
-    children: dict[tuple, set] = {}
-    for path, val in zip(df[path_col], df[value_col]):
-        prefix: tuple = ()
-        for node in path:
-            parent = prefix
-            prefix = prefix + (node,)
-            totals[prefix] = totals.get(prefix, 0.0) + float(val)
-            children.setdefault(parent, set()).add(prefix)
-
-    frontier = list(children.get((), set()))
-    if not frontier:
-        return []
-    while len(frontier) < k:
-        # pick largest expandable node
-        expandable = [n for n in frontier if children.get(n)]
-        if not expandable:
-            break
-        biggest = max(expandable, key=lambda n: totals[n])
-        frontier.remove(biggest)
-        frontier.extend(children[biggest])
-    frontier.sort(key=lambda n: totals[n], reverse=True)
-    return frontier

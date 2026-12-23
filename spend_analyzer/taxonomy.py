@@ -1,6 +1,6 @@
 """Load taxonomy.yaml and resolve a transaction's atom -> category tags.
 
-Tags are always recomputed *from* signals (PLAN.md §6.1), so editing the YAML
+Tags are always recomputed *from* signals, so editing the YAML
 never requires recategorizing data. Resolution is pure and cheap.
 """
 from __future__ import annotations
@@ -38,7 +38,6 @@ class ResolvedTags:
 class Taxonomy:
     atoms: dict[str, dict] = field(default_factory=dict)
     exclude_detailed: list[str] = field(default_factory=list)
-    merchant_overrides: dict[str, dict] = field(default_factory=dict)
     _override_res: list[tuple[re.Pattern, dict]] = field(default_factory=list)
 
     def is_excluded(self, detailed: Optional[str]) -> bool:
@@ -92,9 +91,6 @@ class Taxonomy:
             unmapped=unmapped,
         )
 
-    def known_atoms(self) -> set[str]:
-        return set(self.atoms.keys())
-
 
 def load_taxonomy(path: str | Path = DEFAULT_PATH) -> Taxonomy:
     p = Path(path)
@@ -110,6 +106,5 @@ def load_taxonomy(path: str | Path = DEFAULT_PATH) -> Taxonomy:
     return Taxonomy(
         atoms=data.get("atoms") or {},
         exclude_detailed=data.get("exclude_detailed") or [],
-        merchant_overrides=overrides,
         _override_res=compiled,
     )

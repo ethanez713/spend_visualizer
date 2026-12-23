@@ -1,4 +1,4 @@
-"""Tiny helpers for loading the human-owned YAML config (PLAN.md §9)."""
+"""Tiny helpers for loading the human-owned YAML config."""
 from __future__ import annotations
 
 import os
@@ -47,7 +47,6 @@ PERSONAL_CONFIG_DIR = (Path(_ENV_CONFIG_DIR) if _ENV_CONFIG_DIR
 class AppConfig:
     archive_paths: list[str] = field(default_factory=list)
     trailing_avg_months: int = 3
-    home_metro: str | None = None
     transformer_root: str = "../plaid_category_transformer"
 
     @property
@@ -81,7 +80,6 @@ def load_app_config(path: str | Path = CONFIG_DIR / "app.yaml") -> AppConfig:
     return AppConfig(
         archive_paths=paths,
         trailing_avg_months=int(data.get("trailing_avg_months", 3)),
-        home_metro=data.get("home_metro"),
         transformer_root=data.get("transformer_root", "../plaid_category_transformer"),
     )
 
@@ -115,7 +113,6 @@ COMPLETE_MONTHS, MONTHS_WITH_DATA = "complete_months", "months_with_data"
 
 @dataclass
 class Budget:
-    period: str = "monthly"
     goals: dict[str, float] = field(default_factory=dict)
     # Optional: path to an EXTERNAL pre-categorized ledger CSV whose `Category`
     # column already matches these goal keys (the converter project's output).
@@ -164,7 +161,7 @@ def _number(value) -> float | None:
 
 
 def load_budget(path: str | Path = PERSONAL_CONFIG_DIR / "budget.yaml") -> Budget:
-    """Return monthly goals and the Budget tab's settings (PLAN.md §14). Empty if the
+    """Return monthly goals and the Budget tab's settings. Empty if the
     file is absent.
 
     A goal is a number, or ``{base: N}`` to index it by ``goal_index``. An optional
@@ -189,7 +186,7 @@ def load_budget(path: str | Path = PERSONAL_CONFIG_DIR / "budget.yaml") -> Budge
     projects = [Project(str(j["name"]), _number(j.get("earmark")))
                 for j in _entries(data.get("projects")) if j.get("name")]
     averaging = data.get("averaging")
-    return Budget(period=data.get("period", "monthly"), goals=goals,
+    return Budget(goals=goals,
                   ledger_csv=_mapping(data.get("ledger")).get("csv"),
                   indexed_goals=indexed,
                   goal_base_year=int(index["base_year"]) if _number(index.get("base_year")) is not None else None,

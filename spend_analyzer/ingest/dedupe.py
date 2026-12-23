@@ -1,7 +1,7 @@
 """Stage op 2 & 3: dedupe by transaction_id; resolve pending vs posted.
 
 Even though the collector already reconciles added/modified/removed, we
-re-assert uniqueness here — never trust a single source (PLAN.md §4.2).
+re-assert uniqueness here — never trust a single source.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def drop_settled_pending(raw_rows: list[dict]) -> tuple[list[dict], int]:
     """Drop pending rows that already have a posted counterpart.
 
     A posted row references its prior pending row via ``pending_transaction_id``.
-    We drop pending rows whose id is referenced by some posted row (PLAN.md §4.3).
+    We drop pending rows whose id is referenced by some posted row.
     Remaining pending rows are kept (flagged) for an optional 'recent' strip.
     Returns (rows, num_dropped).
     """

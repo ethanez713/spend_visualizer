@@ -1,4 +1,4 @@
-"""Budget vs Actual view — the 2026 budget sheet (PLAN.md §14).
+"""Budget vs Actual view — the 2026 budget sheet.
 
 Compares each budget category's trailing monthly running-average spend against
 its monthly goal, with %-of-goal and $ diff heatmaps and the derived cuts

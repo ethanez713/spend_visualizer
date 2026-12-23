@@ -31,7 +31,7 @@ def build_edit(raw_record: dict, *, scope: str, category: str | None = None,
     note = note.strip()
     if not (category or exclude or note):
         raise ValueError("a budget edit needs a category, an exclusion or a note")
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     chosen = {"budget_category": category} if category else ({"exclude": True} if exclude else {})
     return {"id": uuid.uuid4().hex[:8], "created_at": datetime.now().isoformat(timespec="seconds"),
             "action": ACTION, "source": source, "scope": scope,
@@ -39,7 +39,7 @@ def build_edit(raw_record: dict, *, scope: str, category: str | None = None,
 
 
 def append_edits(edits: list[dict], path: str | None = None) -> int:
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     for edit in edits:
         manual.append_intent(path or manual_edits.edits_path(), edit)
     return len(edits)
@@ -48,7 +48,7 @@ def append_edits(edits: list[dict], path: str | None = None) -> int:
 def resolve(entries: list[dict]) -> list[dict]:
     """The applicable budget edits in append order: not revoked, with a usable match and
     something to apply."""
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     revoked = {e.get("revokes") for e in entries if e.get("action") == "revoke"}
     out = []
     for entry in entries:
@@ -65,7 +65,7 @@ def resolve(entries: list[dict]) -> list[dict]:
 
 
 def current(path: str | None = None) -> list[dict]:
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     return resolve(manual.load_intents(path or manual_edits.edits_path()))
 
 
@@ -86,7 +86,7 @@ def overrides_for(raw_records: list[dict], path: str | None = None) -> dict[str,
     Without the transformer bridge there are no edits to apply."""
     if manual_edits.status() is not None:
         return {}
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     edits = current(path)
     decide = manual.ManualIndex([e for e in edits if e["set"]])
     annotate = manual.ManualIndex([e for e in edits if e.get("note")])
@@ -126,7 +126,7 @@ def build_adjustment(*, day: str, description: str, category: str, amount: float
 
 def adjustments(path: str | None = None) -> list[dict]:
     """The applicable adjustments in append order: not revoked, well formed."""
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     entries = manual.load_intents(path or manual_edits.edits_path())
     revoked = {e.get("revokes") for e in entries if e.get("action") == "revoke"}
     out = []
@@ -150,7 +150,7 @@ def sheet_adjustments(path: str | None = None) -> list[dict]:
     household revoked in the app is listed with ``live`` False, so that the row still in
     the Sheet is not imported again; one the sync itself revoked is gone from the Sheet
     and left out."""
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     entries = manual.load_intents(path or manual_edits.edits_path())
     revoked_by = {e.get("revokes"): e.get("source") for e in entries
                   if e.get("action") == "revoke"}
@@ -162,7 +162,7 @@ def sheet_adjustments(path: str | None = None) -> list[dict]:
 
 def build_sheet_revoke(adjustment: dict) -> dict:
     """Retire an imported adjustment whose row was changed or deleted in its Sheet."""
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     revoke = manual.build_revoke(adjustment["id"], source="sheet",
                                  note="the Sheet row was changed or deleted")
     return {**revoke, "sheet": adjustment["sheet"]}

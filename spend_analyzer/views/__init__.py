@@ -1,1 +1,1 @@
-"""Streamlit view groups (PLAN.md §10). Each consumes the shared rollup engine."""
+"""Streamlit view groups. Each consumes the shared rollup engine."""

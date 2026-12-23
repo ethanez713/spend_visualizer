@@ -1,7 +1,7 @@
 """The report-only correction queue: add via the form, list, delete.
 
 conftest redirects corrections.STORE to tmp_path, so every append/delete here
-hits a throwaway file. The form under test is the merchants-tab 'Other fix
+hits a throwaway file. The form under test is the Merchants page's 'Other fix
 (report only)' tab, which renders once a merchant is opened.
 """
 import corrections as corr
@@ -22,7 +22,7 @@ def test_given_merchant_name_fix_when_submitted_then_correction_recorded_upstrea
     assert len(recs) == 1, recs
     assert recs[0]["layer"] == "upstream" and recs[0]["scope"] == "merchant"
     assert recs[0]["suggestion"]["merchant_name"].endswith("(fixed)")
-    # the post-submit rerun lists it in the Corrections tab
+    # the post-submit rerun lists it on the Overrides page
     assert metric(go(at, "Overrides"), "Upstream fixes (collector)") == "1"
 
 

@@ -1,6 +1,6 @@
 """Load an external pre-categorized ledger CSV for the Budget tab.
 
-This is the *alternative* Budget-tab source (opt-in via ``ledger.csv`` in the
+The *alternative* Budget-tab source (opt-in via ``ledger.csv`` in the
 personal ``budget.yaml`` — see ``config_io.Budget``). The ledger is produced by
 the sibling "converter" project, which translates Plaid's PFC taxonomy into the
 established budget's categories and emits the schema::

@@ -122,5 +122,5 @@ def representatives(record: dict, records: list[dict]) -> list[dict]:
 
 
 def load_entries() -> list[dict]:
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     return manual.load_intents(manual_edits.edits_path())

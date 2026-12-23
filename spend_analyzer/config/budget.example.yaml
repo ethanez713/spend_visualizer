@@ -1,6 +1,5 @@
 # Example personal budget.yaml (copy to <data root>/spend_analyzer/config/budget.yaml).
 # All values here are made up.
-period: monthly
 
 # A goal is a number, or {base: N} to grow it each year by goal_index.inflation from
 # goal_index.base_year (a {base: 400} goal is 400 in the base year, 412 a year later).

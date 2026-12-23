@@ -12,8 +12,7 @@ data that today lives as Python literals in two other projects:
   uses (``$SPEND_VISUALIZER_CONVERTER`` → ``<data_root>/converter_root``); the
   converter is optional, so every accessor fails soft to None.
 
-Everything here is READ-ONLY: rule authoring stays a code edit in the owning
-project (a deliberate decision — see docs/categorization-ux-ideation.md).
+Everything here is READ-ONLY: rule authoring stays a code edit in the owning project.
 
 Match counts are computed by running the transformer's own ``apply_rules``
 cascade over the raw archive (first-hit-wins, read-only memory), which answers

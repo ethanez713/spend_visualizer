@@ -1,4 +1,4 @@
-"""Correctness / QC panel (PLAN.md §12)."""
+"""Correctness / QC panel."""
 from __future__ import annotations
 
 import pandas as pd

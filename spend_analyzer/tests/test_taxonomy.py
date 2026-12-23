@@ -1,4 +1,4 @@
-"""Tests for taxonomy resolution, exclusions, merchant overrides (PLAN.md §6)."""
+"""Tests for taxonomy resolution, exclusions, merchant overrides."""
 from taxonomy import load_taxonomy
 
 

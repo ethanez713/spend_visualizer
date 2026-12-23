@@ -34,7 +34,6 @@ def normalize_one(raw: dict) -> CanonicalTransaction:
         posted_date=raw.get("date"),
         authorized_date=raw.get("authorized_date"),
         amount=amount,
-        currency=raw.get("iso_currency_code") or raw.get("unofficial_currency_code"),
         name=raw.get("name"),
         merchant_name=raw.get("merchant_name"),
         merchant_entity_id=raw.get("merchant_entity_id"),
@@ -42,14 +41,11 @@ def normalize_one(raw: dict) -> CanonicalTransaction:
         pfc_detailed=pfc.get("detailed"),
         pfc_confidence=pfc.get("confidence_level"),
         counterparties=raw.get("counterparties") or [],
-        location=raw.get("location") or {},
         payment_channel=raw.get("payment_channel"),
-        website=raw.get("website"),
         logo_url=raw.get("logo_url"),
         pending=bool(raw.get("pending")),
         pending_transaction_id=raw.get("pending_transaction_id"),
         direction="in" if amount < 0 else "out",
-        dedupe_key=raw["transaction_id"],
         raw=raw,
     )
     return tx

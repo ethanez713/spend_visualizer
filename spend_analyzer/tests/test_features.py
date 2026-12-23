@@ -1,5 +1,4 @@
 """Tests for the v2 feature set: necessity slicing, budget, corrections, viz."""
-from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -11,7 +10,7 @@ from viz import blank_if_missing, humanize_atom, md_text, sanitize_for_csv, styl
 
 
 def test_necessity_slicing_non_1to1():
-    """Child categories need not share their primary's necessity (PLAN.md §6)."""
+    """Child categories need not share their primary's necessity."""
     t = load_taxonomy()
     groceries = t.resolve("FOOD_AND_DRINK_GROCERIES", "FOOD_AND_DRINK")
     restaurant = t.resolve("FOOD_AND_DRINK_RESTAURANT", "FOOD_AND_DRINK")
@@ -35,7 +34,7 @@ def test_budget_loads_goals_and_fails_soft(tmp_path):
     # budget.yaml is personal data living under the external data root — the loader
     # must parse a real-shaped file and return an empty Budget when none exists yet.
     p = tmp_path / "budget.yaml"
-    p.write_text("period: monthly\ngoals:\n  Mortgage: 2000\n  Groceries: 600\n")
+    p.write_text("goals:\n  Mortgage: 2000\n  Groceries: 600\n")
     b = load_budget(p)
     assert b.goal("Mortgage") == 2000.0
     assert b.goal("Groceries") == 600.0
@@ -147,30 +146,6 @@ def test_given_no_spender_when_enriched_then_the_owner_stamp_still_wins_over_per
     df = enrich([_stamped("t1", "acct", "Bob")], load_taxonomy(), {"acct": {"person": "Other"}})
 
     assert list(df["person"]) == ["Bob"]
-
-
-def test_iso_week_stays_out_of_the_hierarchical_time_path():
-    """A named bucket in the path must not be split across parents.
-
-    2026-12-31 and 2027-01-01 are the same ISO week (2026-W53) but different
-    calendar years, so nesting the week under the year filed one real week under
-    two — and a week straddling a month boundary does the same every month. The
-    week label is self-contained, so it is grouped on directly instead. (`dow`
-    stays: path nodes are keyed by their full prefix, so a repeating leaf label
-    is a distinct node per month, not a split bucket.)
-    """
-    from enrich import _time_dims
-
-    dec, jan = _time_dims("2026-12-31"), _time_dims("2027-01-01")
-    assert dec["week"] == jan["week"] == "2026-W53"
-    assert dec["year"] != jan["year"]
-
-    d = date(2026, 1, 1)
-    while d < date(2028, 1, 1):
-        dims = _time_dims(d.isoformat())
-        assert dims["week"] not in dims["path"], d
-        assert dims["path"] == [str(d.year), dims["quarter"], dims["month"], dims["dow"]]
-        d += timedelta(days=1)
 
 
 def test_md_text_neutralises_markup_in_data():

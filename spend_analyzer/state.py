@@ -1,7 +1,6 @@
 """UI state: hidden categories (persisted) + helpers.
 
-Hidden rules are *view-layer* state — they never mutate the underlying records
-(PLAN.md spirit; explicit user requirement). Hidden items are excluded from
+Hidden rules are *view-layer* state — they never mutate the underlying records. Hidden items are excluded from
 aggregates but left as visual indicators.
 
 Persistence: hide rules survive reloads/restarts by backing to a small JSON under

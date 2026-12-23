@@ -86,7 +86,7 @@ def test_monthly_pivot_date_window_excludes_earlier_months(tmp_path):
 
 def test_budget_without_ledger_key_is_none(tmp_path):
     p = tmp_path / "budget.yaml"
-    p.write_text("period: monthly\ngoals:\n  Mortgage: 2000\n", encoding="utf-8")
+    p.write_text("goals:\n  Mortgage: 2000\n", encoding="utf-8")
     assert load_budget(p).resolved_ledger_csv is None
 
 

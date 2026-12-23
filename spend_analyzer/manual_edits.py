@@ -15,37 +15,40 @@ description, and the provenance columns the snapshot needs.
 """
 from __future__ import annotations
 
-import sys
+import functools
 import os
+import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
+from types import ModuleType
 
 from config_io import DATA_ROOT, load_app_config
 from ingest.load import load_sources, stat_source
 
-_modules: tuple | None = None  # (src.manual, src.pfc_taxonomy) once imported
+
+@functools.cache
+def _transformer_modules() -> tuple[ModuleType, ModuleType]:
+    root = load_app_config().resolved_transformer_root
+    if not (Path(root) / "src" / "manual.py").is_file():
+        raise FileNotFoundError(
+            f"transformer repo not found at {root} "
+            "(set config/app.yaml → transformer_root)")
+    if root not in sys.path:
+        sys.path.append(root)  # append, never insert: don't shadow our own modules
+    from src import manual, pfc_taxonomy
+    return manual, pfc_taxonomy
 
 
-def _import() -> tuple:
-    global _modules
-    if _modules is None:
-        root = load_app_config().resolved_transformer_root
-        if not (Path(root) / "src" / "manual.py").is_file():
-            raise FileNotFoundError(
-                f"transformer repo not found at {root} "
-                "(set config/app.yaml → transformer_root)")
-        if root not in sys.path:
-            sys.path.append(root)  # append, never insert: don't shadow our own modules
-        from src import manual, pfc_taxonomy
-        _modules = (manual, pfc_taxonomy)
-    return _modules
+def intent_module() -> ModuleType:
+    """The transformer's ``src.manual``: builds, appends, reads and matches intents."""
+    return _transformer_modules()[0]
 
 
 def status() -> str | None:
     """None when the bridge is usable, else a short reason to show in the UI."""
     try:
-        _import()
+        _transformer_modules()
         return None
     except Exception as e:  # noqa: BLE001 — any failure just disables the feature
         return str(e)
@@ -59,7 +62,7 @@ def edits_path() -> str:
 
 def taxonomy() -> tuple[list[str], dict[str, list[str]]]:
     """The transformer's vendored PFC menu: (PRIMARY list, {primary: [detailed...]})."""
-    _, tax = _import()
+    _, tax = _transformer_modules()
     return tax.PRIMARY, tax.DETAILED
 
 
@@ -67,13 +70,13 @@ def build_edit(raw_record: dict, *, scope: str, primary: str, detailed: str,
                note: str = "", source: str = "ui", phrase: str | None = None) -> dict:
     """One category intent. Raises ValueError on bad input. ``phrase`` is the text a
     description-scope intent matches on."""
-    manual, _ = _import()
+    manual = intent_module()
     return manual.build_intent(scope=scope, primary=primary, detailed=detailed,
                                record=raw_record, note=note, source=source, phrase=phrase)
 
 
 def append(intents: list[dict], path: str | None = None) -> None:
-    manual, _ = _import()
+    manual = intent_module()
     for intent in intents:
         manual.append_intent(path or edits_path(), intent)
 
@@ -87,14 +90,14 @@ def add_edit(raw_record: dict, *, path: str | None = None, **fields) -> dict:
 
 def normalize_phrase(text: str) -> str:
     """A description phrase as the transformer will match it."""
-    manual, _ = _import()
+    manual = intent_module()
     return manual.normalize_phrase(text)
 
 
 def description_matches(records: list[dict], phrase: str) -> list[dict]:
     """The records a description-scope intent with this phrase would cover, by the
     transformer's own matcher. [] for a phrase too short to be a rule."""
-    manual, _ = _import()
+    manual = intent_module()
     norm = manual.normalize_phrase(phrase)
     if len(norm) < manual.MIN_PHRASE_CHARS:
         return []
@@ -104,7 +107,7 @@ def description_matches(records: list[dict], phrase: str) -> list[dict]:
 def dismiss(raw_record: dict, *, note: str = "", path: str | None = None,
             source: str = "ui") -> dict:
     """Append an intent rejecting the row's pending suggestion; its category stays."""
-    manual, _ = _import()
+    manual = intent_module()
     return manual.append_intent(
         path or edits_path(), manual.build_dismissal(raw_record, note=note, source=source))
 
@@ -120,7 +123,7 @@ def _alias_intent(merchant_id: str, chosen: dict, other: str, note: str, source:
 def merge_merchants(absorbed: str, into: str, name: str, *, note: str = "",
                     path: str | None = None, source: str = "ui") -> dict:
     """Group ``absorbed``'s rows under ``into``, shown as ``name``. Raises ValueError on bad input."""
-    manual, _ = _import()
+    manual = intent_module()
     return manual.append_intent(path or edits_path(), _alias_intent(
         absorbed, {"into": into, "name": name}, into, note, source))
 
@@ -128,20 +131,20 @@ def merge_merchants(absorbed: str, into: str, name: str, *, note: str = "",
 def mark_merchants_distinct(merchant_id: str, other: str, *, note: str = "",
                             path: str | None = None, source: str = "ui") -> dict:
     """Never suggest this pair again. Raises ValueError on bad input."""
-    manual, _ = _import()
+    manual = intent_module()
     return manual.append_intent(path or edits_path(), _alias_intent(
         merchant_id, {"distinct": other}, other, note, source))
 
 
 def intents(path: str | None = None) -> list[dict]:
     """The currently applicable intents (revokes resolved), in append order."""
-    manual, _ = _import()
+    manual = intent_module()
     return manual.resolve_intents(manual.load_intents(path or edits_path()))
 
 
 def revoke(intent_id: str, *, note: str = "", path: str | None = None) -> dict:
     """Append a tombstone: the row reverts and re-audits on the next categorize run."""
-    manual, _ = _import()
+    manual = intent_module()
     return manual.append_intent(
         path or edits_path(), manual.build_revoke(intent_id, note=note, source="ui"))
 
@@ -156,14 +159,14 @@ def overlay(records: list[dict], path: str | None = None) -> None:
     """
     if status() is not None:
         return
-    manual, _ = _import()
+    manual = intent_module()
     store = {r["transaction_id"]: r for r in records if r.get("transaction_id")}
     manual.apply_manual_edits(store, manual.load_index(path or edits_path()))
 
 
 def covered_records(items: list[dict], records: list[dict]) -> list[dict]:
     """The records at least one of these intents applies to, by the transformer's matcher."""
-    manual, _ = _import()
+    manual = intent_module()
     index = manual.ManualIndex(items)
     return [r for r in records if index.match(r) is not None]
 
@@ -175,7 +178,7 @@ def affected_counts(items: list[dict], records: list[dict] | None = None) -> dic
     count reflects exactly what replay will touch (txn scope ⇒ 0 or 1; merchant
     scope grows as new transactions arrive). ``records`` defaults to the archive.
     """
-    manual, _ = _import()
+    manual = intent_module()
     idx = manual.ManualIndex(items)
     counts = {it["id"]: 0 for it in items}
     if records is None:

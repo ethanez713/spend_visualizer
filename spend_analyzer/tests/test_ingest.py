@@ -1,4 +1,4 @@
-"""Unit tests for the INGEST pipeline ops (PLAN.md §4)."""
+"""Unit tests for the INGEST pipeline ops."""
 import json
 
 from enrich import enrich

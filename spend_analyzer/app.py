@@ -1,7 +1,7 @@
-"""Spend Analyzer — Streamlit shell: filters + view tabs.
+"""Spend Analyzer — Streamlit shell: global filters and page navigation.
 
-Offline-only: reads the local archive read-only, never calls Plaid or the
-network. Run with:  streamlit run app.py
+The server reads the local archive read-only and makes no network call.
+Run with:  streamlit run app.py
 """
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 """Assemble the cube from configs: ingest -> taxonomy -> enrich -> Cube + QC.
 
 Pure (no Streamlit) so it is unit-testable; app.py wraps build_cube in
-st.cache_data keyed on archive + taxonomy file stats (PLAN.md §11).
+st.cache_data keyed on archive + taxonomy file stats.
 """
 from __future__ import annotations
 
@@ -53,9 +53,6 @@ def _qc(df: pd.DataFrame, taxonomy: Taxonomy, ingest_qc: dict) -> dict:
             "n_unmapped_rows": int(df["unmapped"].sum()),
             "pct_spend_other": (float(other["spend"].sum()) / spend_total * 100.0)
             if spend_total else 0.0,
-            "n_recurring_merchants": int(
-                df.loc[df["recurrence"] == "recurring", "merchant_id"].nunique()
-            ),
         }
     )
     return qc
@@ -79,7 +76,7 @@ def build_cube(
     raws = [t.raw for t in res.transactions if t.raw]
     overrides = budget_edits.overrides_for(raws, edits_path)
     if manual_edits.status() is None:
-        manual, _ = manual_edits._import()
+        manual = manual_edits.intent_module()
         aliases = merchant_merge.resolve(
             manual.load_intents(edits_path or manual_edits.edits_path()))
     else:

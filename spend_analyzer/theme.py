@@ -1,9 +1,7 @@
-"""The framework seam: the Ethan design system mapped onto Streamlit, Plotly and
-pandas Styler in one place.
+"""The design tokens (colour, type, density) mapped onto Streamlit, Plotly and pandas
+Styler in one place.
 
-The system itself (rules for colour, type, density, copy, iconography) lives in
-``~/ethan_design_system`` — read its ``readme.md`` before changing a surface; token
-values alone carry none of those rules. Views take colours and chart styling from
+Views take colours and chart styling from
 here and never write a hex of their own, and never branch on the theme: a token
 read as ``theme.PAPER_0`` resolves against whichever theme the viewer has active.
 ``.streamlit/config.toml`` carries the values Streamlit's own widgets and canvas
@@ -229,27 +227,6 @@ section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 8px; }
 .stApp button[kind^="primary"]:active { background: var(--accent-press); }
 .stApp button:disabled { opacity: .45; cursor: not-allowed; }
 
-/* The view switcher is a radio dressed as the tab row. */
-.st-key-view [role="radiogroup"] {
-  gap: 2px; border-bottom: 1px solid var(--ink-rule); flex-wrap: wrap; width: 100%;
-}
-.st-key-view label[data-testid="stRadioOption"] {
-  height: 36px; padding: 0 10px; margin: 0 0 -1px; cursor: pointer;
-  border-bottom: 2px solid transparent; border-radius: 5px 5px 0 0;
-  display: flex; align-items: center;
-}
-.st-key-view label[data-testid="stRadioOption"] > div > div:first-child { display: none; }
-.st-key-view label[data-testid="stRadioOption"] p {
-  font-size: 15px; font-weight: 500; color: var(--text-muted);
-}
-.st-key-view label[data-testid="stRadioOption"]:hover { background: var(--surface-hover); }
-.st-key-view label[data-testid="stRadioOption"][data-selected="true"] {
-  border-bottom-color: var(--border-accent);
-}
-.st-key-view label[data-testid="stRadioOption"][data-selected="true"] p {
-  color: var(--text-heading);
-}
-
 .stApp [data-baseweb="tab-list"] { gap: 2px; border-bottom: 1px solid var(--ink-rule); }
 .stApp [data-baseweb="tab"] { height: 36px; padding: 0 10px; color: var(--text-muted); }
 .stApp [data-baseweb="tab"][aria-selected="true"] { color: var(--text-heading); }
@@ -278,7 +255,6 @@ section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 8px; }
   font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.075em;
   text-transform: uppercase; color: var(--text-muted); margin: 0;
 }
-.marker { background: linear-gradient(transparent 62%, var(--orange-200) 62%); }
 
 @media (max-width: 1200px) {
   .st-key-spend_split div[data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
@@ -306,7 +282,3 @@ def apply() -> None:
 def eyebrow_in(container, text: str) -> None:
     """The uppercase micro label that heads a section where an h3 would be too loud."""
     container.markdown(f'<p class="eyebrow">{text}</p>', unsafe_allow_html=True)
-
-
-def eyebrow(text: str) -> None:
-    eyebrow_in(st, text)

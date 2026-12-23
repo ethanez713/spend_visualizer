@@ -1,7 +1,7 @@
 """Orchestrates the INGEST stage: load -> dedupe -> drop-settled -> normalize.
 
 Returns CanonicalTransaction[] plus QC counts. No taxonomy, no enrichment —
-those are ANALYZE concerns. This is the extractable seam (PLAN.md §2).
+those are ANALYZE concerns. This is the extractable seam.
 """
 from __future__ import annotations
 

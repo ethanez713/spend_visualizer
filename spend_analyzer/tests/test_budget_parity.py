@@ -25,7 +25,7 @@ PRIMARIES = ["INCOME", "TRANSFER_IN", "TRANSFER_OUT", "LOAN_PAYMENTS", "BANK_FEE
              "TRANSPORTATION", "TRAVEL", "RENT_AND_UTILITIES", "OTHER"]
 
 DESCRIPTIONS = ["Acme Corp", "Uber Eats", "UBER TRIP", "DoorDash", "Lyft", "Lime", "Sublime Cafe",
-                "WF ******************", "WF* ****", "WFM Whole Foods", "T-Mobile", "Spotify",
+                "WF *ACME HOME 0000", "WF* ACME", "WFM Whole Foods", "T-Mobile", "Spotify",
                 "Metro Card", "Apple Music", "Hubert's Diner", "Transit Authority", "Disney+"]
 
 

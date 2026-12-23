@@ -1,4 +1,4 @@
-"""Merchants & recurring view (PLAN.md §10B) — with hide + correction tools."""
+"""Merchants & recurring view — with hide + correction tools."""
 from __future__ import annotations
 
 from datetime import date, timedelta

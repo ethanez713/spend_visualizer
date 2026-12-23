@@ -1,9 +1,8 @@
 """Enrich CanonicalTransaction[] into the analysis cube (a pandas DataFrame).
 
 Resolves taxonomy tags, finalizes flow (applying exclusions), derives the flat
-facets (person, geo, recurrence, channel, account_type, time) and stores
-category/geo/time BOTH as level columns (fast group-by) and as *_path LIST
-columns (tree walking / top-K) per PLAN.md §7.4.
+facets (person, recurrence, channel, account_type, time) and stores
+the category both as level columns and as a ``category_path`` list for the hierarchy chart.
 """
 from __future__ import annotations
 
@@ -40,52 +39,20 @@ def _resolve_date(t: CanonicalTransaction) -> str | None:
 
 def _time_dims(iso: str | None) -> dict:
     if not iso:
-        return dict(year=None, quarter=None, month=None, week=None, dow=None, path=[])
-    try:
-        d = datetime.strptime(iso[:10], "%Y-%m-%d").date()
-    except ValueError:
-        return dict(year=None, quarter=None, month=None, week=None, dow=None, path=[])
-    q = f"Q{(d.month - 1) // 3 + 1}"
-    iso_year, iso_week, _ = d.isocalendar()
-    week = f"{iso_year}-W{iso_week:02d}"
-    month = f"{d.year}-{d.month:02d}"
-    dow = d.strftime("%a")
-    # `week` is an ISO week and so is NOT a refinement of the calendar month above
-    # it — most weeks straddle two months, and the week of Jan 1 often belongs to the
-    # previous ISO year — so it stays out of the hierarchical path and is only ever
-    # grouped on its own, where its self-contained label is unambiguous.
-    return dict(
-        year=d.year, quarter=q, month=month, week=week, dow=dow,
-        path=[str(d.year), q, month, dow],
-    )
-
-
-def _geo_dims(t: CanonicalTransaction) -> dict:
-    loc = t.location or {}
-    country = loc.get("country")
-    currency = (t.currency or "USD").upper()
-    international = (country not in (None, "US")) or (currency != "USD")
-    scope = "International" if international else "Domestic"
-    country_label = country or ("US" if not international else "Unknown")
-    city = loc.get("city") or "Unknown"
-    return dict(
-        scope=scope, country=country_label, city=city,
-        path=[scope, country_label, city],
-    )
+        return dict(year=None, quarter=None, month=None)
+    d = date.fromisoformat(iso)
+    return dict(year=d.year, quarter=f"Q{(d.month - 1) // 3 + 1}", month=f"{d.year}-{d.month:02d}")
 
 
 def merchant_dims(t: CanonicalTransaction) -> dict:
     name = t.merchant_name
-    brand = None
     if not name and t.counterparties:
-        cp = t.counterparties[0] or {}
-        name = cp.get("name")
-        brand = cp.get("name")
+        name = (t.counterparties[0] or {}).get("name")
     label = name or (t.name or "Unknown")
     # A row Plaid gave no merchant falls back to its own description for identity:
     # one shared id would merge every such row into a single bogus merchant.
     mid = t.merchant_entity_id or _norm_merchant(name) or _norm_merchant(t.name) or "unknown"
-    return dict(id=mid, name=label, brand=brand or name)
+    return dict(id=mid, name=label)
 
 
 _BILL_ATOMS = ("RENT_AND_UTILITIES_*", "LOAN_PAYMENTS_*", "GENERAL_SERVICES_INSURANCE")
@@ -182,7 +149,6 @@ def enrich(
             flow = "spend"
             refund = t.direction == "in"
         m = merchant_dims(t)
-        g = _geo_dims(t)
         iso = _resolve_date(t)
         tm = _time_dims(iso)
         raw = t.raw or {}
@@ -209,24 +175,16 @@ def enrich(
                 "atom": tags.atom,
                 "merchant_id": m["id"],
                 "merchant": m["name"],
-                "merchant_brand": m["brand"],
                 "category_path": tags.category_path + [m["name"]],
                 "necessity": tags.tier0,
                 "unmapped": tags.unmapped,
                 "pfc_primary": t.pfc_primary,
                 "pfc_detailed": t.pfc_detailed,
                 "confidence": t.pfc_confidence or "UNKNOWN",
-                "geo_scope": g["scope"],
-                "geo_country": g["country"],
-                "geo_city": g["city"],
-                "geo_path": g["path"],
                 "date_resolved": iso,
                 "year": tm["year"],
                 "quarter": tm["quarter"],
                 "month": tm["month"],
-                "week": tm["week"],
-                "dow": tm["dow"],
-                "time_path": tm["path"],
                 # facets — the record's own owner stamp (collector-written) wins;
                 # accounts.yaml `person` is the fallback for un-stamped history. A shared
                 # card's link owner is not who spends on it, so an account's `spender`
@@ -237,7 +195,6 @@ def enrich(
                 "account_name": acct.get("name", (t.account_id or "?")[:8]),
                 "institution": acct.get("institution", "Unknown"),
                 "logo_url": t.logo_url,
-                "website": t.website,
                 "pending": t.pending,
                 # categorization provenance (transformer columns riding on raw; blank
                 # when the archive is the uncorrected feed or the row was never changed)

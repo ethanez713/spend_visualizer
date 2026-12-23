@@ -35,12 +35,12 @@ def build_signoff(reviewed: dict[str, str | None], *, note: str = "", source: st
 
 
 def load_entries(path: str | None = None) -> list[dict]:
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     return manual.load_intents(path or manual_edits.edits_path())
 
 
 def append(intents: list[dict], path: str | None = None) -> None:
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     for intent in intents:
         manual.append_intent(path or manual_edits.edits_path(), intent)
 
@@ -209,7 +209,7 @@ def rule_preview(candidates: list[dict], current: list[dict], raw_records: list[
     """The transaction ids whose budget category the ``candidates`` would change, matched with
     the transformer's precedence against the edits already in force (``current``, minus
     the one being replaced, ``retire``). ``categories`` is each row's current category."""
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     deciding = [e for e in current if e["set"] and e.get("id") != retire] + candidates
     index = manual.ManualIndex(deciding)
     target = {c["id"]: rule_category(c) for c in candidates}
@@ -268,7 +268,7 @@ def rule_suggestions(current: list[dict], raw_lookup, merchant_of: dict[str, str
     """Merchants the household has moved by hand, row by row, at least ``min_edits`` times,
     always to the same category, and that no merchant rule covers yet:
     ``{"transaction_id", "merchant", "category", "edits"}``."""
-    manual, _ = manual_edits._import()
+    manual = manual_edits.intent_module()
     merchant_rules = manual.ManualIndex([e for e in current if e["set"] and e["scope"] == "merchant"])
     by_merchant: dict[str, list[tuple[str, str]]] = {}
     for edit in current:
