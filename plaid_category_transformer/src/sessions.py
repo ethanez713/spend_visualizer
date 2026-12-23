@@ -100,11 +100,6 @@ def claude_export_run(*, out_jsonl: str, queue_path: str, scan_path: str,
     for p in (queue_path, scan_path):
         os.makedirs(os.path.dirname(os.path.abspath(p)), mode=0o700, exist_ok=True)
     n, scan = export_bundle(store, queue_path, scan_path, memory=memory, full=full)
-    for p in (queue_path, scan_path):
-        try:
-            os.chmod(p, 0o600)  # financial data — owner-only
-        except OSError:
-            pass
     sweep_hits = {k: len(v) for k, v in scan.items() if v}
     print(f"  Claude audit: {n} row(s) to review → {queue_path}")
     print(f"  Claude audit: store-wide scan → {scan_path}"

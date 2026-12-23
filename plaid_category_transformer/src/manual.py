@@ -43,6 +43,7 @@ from datetime import datetime
 from .incremental import HASH_PENDING_REVOKED, SOURCE_HASH_FIELD
 from .paths import DATA_DIR
 from .pfc_taxonomy import is_valid
+from .private_files import open_private
 from .review import prompt_pick_category
 from .rules import contains_word, normalize_merchant
 from .schema import clear_review_flag, set_provenance, stamp_audited_at
@@ -214,7 +215,7 @@ def append_intent(path: str, intent: dict) -> dict:
     """Append one intent to the JSONL log (creating it on first use)."""
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
-    with open(path, "a+b") as f:
+    with open_private(path, "a+b") as f:
         size = f.seek(0, os.SEEK_END)
         torn = False
         if size:

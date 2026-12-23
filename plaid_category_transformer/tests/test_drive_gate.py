@@ -256,6 +256,7 @@ def given_remote_intents_when_adopt_then_local_log_becomes_union(tmp_path, store
 
     ids = [e["id"] for e in load_intents(str(edits))]
     assert ids == ["remote-1", "remote-2", "local-1"]   # remote trunk, local rebased
+    assert edits.stat().st_mode & 0o777 == 0o600
 
 
 def given_overlapping_logs_when_adopt_then_deduped_by_id(tmp_path, store_of):

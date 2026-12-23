@@ -12,6 +12,7 @@ import persister
 
 from .manual import load_intents, parse_intents
 from .paths import SECRETS_DIR
+from .private_files import open_private
 
 DRIVE_FOLDER = "transactions_archive"
 DRIVE_JSONL_NAME = "transactions_categorized.jsonl"
@@ -52,7 +53,7 @@ def _adopt_remote_edits(edits_path: str, secrets_dir: str = SECRETS_DIR) -> None
         return
     os.makedirs(os.path.dirname(os.path.abspath(edits_path)), exist_ok=True)
     tmp = edits_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with open_private(tmp) as f:
         for entry in merged:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     os.replace(tmp, edits_path)
@@ -95,7 +96,7 @@ def _log_adopt_conflicts(conflict_log: str | None, report, prior: dict,
     if not conflict_log or not report.conflicts:
         return
     now = datetime.now().isoformat(timespec="seconds")
-    with open(conflict_log, "a", encoding="utf-8") as f:
+    with open_private(conflict_log, "a") as f:
         for tid in report.conflicts:
             f.write(json.dumps({
                 "ts": now,

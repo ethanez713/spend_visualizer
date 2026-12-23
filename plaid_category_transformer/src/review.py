@@ -25,6 +25,7 @@ from typing import Any
 
 from .paths import SECRETS_DIR
 from .pfc_taxonomy import DETAILED, PRIMARY, is_valid
+from .private_files import open_private
 from .rules import MerchantMemory
 from .schema import clear_review_flag, set_provenance
 
@@ -75,13 +76,9 @@ def write_review_log(path: str, entries: list[dict]) -> None:
         return
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, mode=0o700, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
+    with open_private(path, "a") as f:
         for e in entries:
             f.write(json.dumps(e) + "\n")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
 
 
 def _render(rec: dict, n: int, total: int, out) -> None:

@@ -7,6 +7,7 @@ import os
 
 import persister
 
+from .private_files import open_private
 from .schema import COLUMNS, FLAG_COLUMNS, flag_row_fn, row_fn
 
 
@@ -23,13 +24,9 @@ def write_category_log(path: str, changes: list[dict]) -> None:
         return
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, mode=0o700, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
+    with open_private(path, "a") as f:
         for entry in changes:
             f.write(json.dumps(entry) + "\n")
-    try:
-        os.chmod(path, 0o600)  # financial data — owner-only
-    except OSError:
-        pass
 
 
 def write_flags_file(path: str, store: dict[str, dict]) -> int:

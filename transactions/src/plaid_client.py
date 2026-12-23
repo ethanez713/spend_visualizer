@@ -98,9 +98,10 @@ def _load_json(path: Path, default):
 def _save_json(path: Path, data):
     _ensure_secure_dir(path.parent)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "w") as f:
+    # tokens.json holds access tokens: owner-only from the moment it exists
+    with open(tmp, "w", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
         json.dump(data, f, indent=2, default=str)
-    os.chmod(tmp, 0o600)  # tokens.json holds access tokens — keep owner-only
+    os.chmod(tmp, 0o600)  # a leftover .tmp keeps the mode it had
     tmp.replace(path)  # atomic — don't lose access tokens on a crash mid-write
 
 

@@ -27,6 +27,7 @@ from typing import Any
 
 from .config import INFLOW_PRIMARIES
 from .pfc_taxonomy import is_valid, primary_other
+from .private_files import open_private
 from .schema import ensure_new_columns, set_review_flag, stamp_claude_audited
 
 # Source tag written into ``category_review_source`` for a Claude-raised flag, so the
@@ -71,7 +72,7 @@ def _export_row(tid: str, rec: dict) -> dict:
 def export_queue(store: dict[str, dict], path: str, *, full: bool = False) -> int:
     """Write the review queue (one compact JSON row per line) to ``path``. Returns the count."""
     rows = rows_for_claude(store, full=full)
-    with open(path, "w", encoding="utf-8") as f:
+    with open_private(path) as f:
         for tid, rec in rows:
             f.write(json.dumps(_export_row(tid, rec), ensure_ascii=False) + "\n")
     return len(rows)
@@ -248,7 +249,7 @@ def export_bundle(store: dict[str, dict], queue_path: str, scan_path: str, *,
     """
     n = export_queue(store, queue_path, full=full)
     scan = audit_scan(store, memory)
-    with open(scan_path, "w", encoding="utf-8") as f:
+    with open_private(scan_path) as f:
         json.dump({"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                    "store_rows": len(store), "findings": scan}, f, ensure_ascii=False, indent=2)
     return n, scan
