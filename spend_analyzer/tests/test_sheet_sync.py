@@ -267,10 +267,6 @@ def test_deletion_and_recategory_of_the_same_row_conflict():
     assert {value["value"] for value in result.conflicts[0]["values"]} == {EXCLUDED, "Dining Out"}
 
 
-def _created(edit, day):
-    return {**edit, "sheet": {**edit["sheet"], "created_time": f"{day}T00:00:00Z"}}
-
-
 TWO_SHEETS = [_manifest(file_id="f1"), _manifest(file_id="f2", title="July copy")]
 
 
@@ -281,32 +277,45 @@ def test_an_edit_in_a_deleted_sheet_still_counts():
     assert result.conflicts == []
 
 
-def test_a_remaining_sheets_edit_overrules_a_deleted_sheets():
+@pytest.mark.parametrize("gone", [{"f1"}, {"f2"}, {"f1", "f2"}])
+def test_edits_that_disagree_are_raised_even_when_their_sheet_is_deleted(gone):
     edits = [_category_edit(), _category_edit("Travel", file_id="f2", title="July copy")]
 
-    result = _plan(edits, manifest=TWO_SHEETS, gone={"f1"})
+    result = _plan(edits, manifest=TWO_SHEETS, gone=gone)
 
-    assert [intent["set"] for intent in result.intents] == [{"budget_category": "Travel"}]
-    assert result.conflicts == [] and result.counts["skipped_cross_sheet"] == 0
-
-
-def test_the_newer_of_two_deleted_sheets_wins_whatever_order_they_are_stored_in():
-    edits = [_created(_category_edit("Travel", file_id="f2", title="July copy"), "2026-08-04"),
-             _created(_category_edit(), "2026-07-01")]
-
-    for stored in (edits, edits[::-1]):
-        result = _plan(stored, manifest=TWO_SHEETS, gone={"f1", "f2"})
-        assert [intent["set"] for intent in result.intents] == [{"budget_category": "Travel"}]
-        assert result.conflicts == []
+    assert result.intents == [] and result.outbox == [] and result.base == []
+    (conflict,) = result.conflicts
+    assert [value["value"] for value in conflict["values"]] == ["Dining Out", "Travel"]
 
 
-def test_a_later_app_edit_beats_a_deleted_sheet_and_is_not_sent_to_it():
+def test_a_deleted_sheets_edit_that_disagrees_with_the_app_is_raised():
+    overrides = {"t1": {"category": "Travel", "edit": "e1"}}
+
+    result = _plan([_category_edit()], overrides=overrides, gone={"f1"})
+
+    assert result.intents == [] and result.outbox == []
+    assert [(c["sheet"], c["app"]) for c in result.conflicts] == [("Dining Out", "Travel")]
+
+
+def test_a_later_app_edit_is_no_conflict_with_a_deleted_sheet_it_once_agreed_with():
     overrides = {"t1": {"category": "Travel", "edit": "e1"}}
     agreed = [{"file_id": "f1", "row_id": "t1", "field": "category", "value": "Dining Out"}]
 
-    for base in ((), agreed):
-        result = _plan([_category_edit()], base=base, overrides=overrides, gone={"f1"})
-        assert result.intents == [] and result.outbox == [] and result.conflicts == []
+    result = _plan([_category_edit()], base=agreed, overrides=overrides, gone={"f1"})
+
+    assert result.intents == [] and result.outbox == [] and result.conflicts == []
+
+
+def test_a_sheet_edit_made_after_everyone_agreed_is_not_held_up_by_the_agreed_value():
+    overrides = {"t1": {"category": "Dining Out", "edit": "e1"}}
+    agreed = [{"file_id": file_id, "row_id": "t1", "field": "category", "value": "Dining Out"}
+              for file_id in ("f1", "f2")]
+    edits = [_category_edit(), _category_edit("Travel", file_id="f2", title="July copy")]
+
+    result = _plan(edits, manifest=TWO_SHEETS, base=agreed, overrides=overrides, gone={"f1"})
+
+    assert [intent["set"] for intent in result.intents] == [{"budget_category": "Travel"}]
+    assert result.conflicts == []
 
 
 def test_an_imported_edit_from_a_deleted_sheet_reaches_the_remaining_one():
@@ -755,8 +764,8 @@ def _root(tmp_path: Path, edits, manifest, goals, rows=None):
     edits_path.write_text("".join(json.dumps(edit) + "\n" for edit in edits), encoding="utf-8")
     manifest_path = tmp_path / "sheet_exports" / "manifest.jsonl"
     manifest_path.parent.mkdir(parents=True)
-    manifest_path.write_text("".join(json.dumps(record) + "\n" for record in manifest)
-                             + "not json\n", encoding="utf-8")
+    manifest_path.write_text("".join(json.dumps(record) + "\n" for record in manifest),
+                             encoding="utf-8")
     budget = tmp_path / "spend_analyzer" / "config" / "budget.yaml"
     budget.parent.mkdir(parents=True)
     budget.write_text("goals:\n" + "".join(f"  {name}: 1\n" for name in goals), encoding="utf-8")

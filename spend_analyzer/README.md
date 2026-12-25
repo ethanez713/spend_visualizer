@@ -94,7 +94,7 @@ hierarchy and search all narrowing one transaction list) ·
 charges with cadence and next expected date) · **Cash flow** (income vs spending by
 month, quarter or year, and a flow diagram of where income went). Maintain: **Review** (sign off new transactions one budget category at a time, fixing outliers in place; fixes become merchant rules on request) · **Suggestions** (accept, keep or re-pick each pending category suggestion) · **Overrides**
 (manual overrides + the triage-note queue) · **Rules** (read-only browser over every rule table
-that can decide a category) · **Checks** (taxonomy coverage and the double-count tie-out).
+that can decide a category) · **Data issues** (settle where a Sheet and the app disagree, and see what the last runs could not read or carry over) · **Checks** (taxonomy coverage and the double-count tie-out).
 Each page has its own URL.
 
 ### Category provenance — "why is this row this category?"

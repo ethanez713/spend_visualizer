@@ -10,11 +10,16 @@ PENDING_NOTE = "PENDING"
 REVOKE = "revoke"
 TRANSACTION_ID = "ID"
 
+# Base fields that record a household decision instead of a cell's agreed value.
+ROW_GONE = "row_gone"
+IMPORT_AS = "import_as"
+
 KINDS = (
     "pulled",
     "pushed",
     "agreed",
     "conflicts",
+    "settled",
     "adjustments",
     "adjustments_revoked",
     "skipped_warning",
@@ -47,6 +52,8 @@ class SyncPlan:
     # Base as this run received it. The listing's "before" is this, or the
     # upload when a field was never stored. ``base`` is the base to save.
     prior: list[dict] = field(default_factory=list)
+    # Edits the sync cannot carry over, one per row and reason (``Counts.skip``).
+    problems: list[dict] = field(default_factory=list)
     # The adjustments this plan revokes, by id, for the listing.
     revoked: dict[str, dict] = field(default_factory=dict)
 
@@ -71,7 +78,7 @@ class Cell:
     in_manifest: bool
     changed: dict = field(default_factory=dict)
     after: dict | None = None
-    sheet_created: str = ""
+    sheet_rows: int = 0
 
 
 class Index:
@@ -137,6 +144,24 @@ def clean(value) -> str:
     return text
 
 
+def app_values(override: dict | None) -> dict[str, str | None]:
+    """Category and note the household has decided, or None where it has no opinion.
+
+    An exclusion is the sentinel. A note with no category edit is not an exclusion,
+    and a computed budget category is not an opinion — callers pass ``overrides_for``
+    only.
+    """
+    if not override:
+        return {"category": None, "note": None}
+    category = None
+    if override.get("edit"):
+        chosen = override.get("category")
+        category = clean(chosen) if isinstance(chosen, str) and clean(chosen) else EXCLUDED
+    note = override.get("note")
+    note = clean(note) if isinstance(note, str) and clean(note) else None
+    return {"category": category, "note": note}
+
+
 def is_warning(row: dict | None) -> bool:
     return clean((row or {}).get("Note")).startswith(WARNING)
 
@@ -188,5 +213,17 @@ def index_manifest(manifest: list[dict]) -> Index:
     return index
 
 
-def blank_counts() -> dict[str, int]:
-    return {kind: 0 for kind in KINDS}
+class Counts(dict):
+    """How many of each kind, and which rows the skipped ones are."""
+
+    def __init__(self) -> None:
+        super().__init__({kind: 0 for kind in KINDS})
+        self.problems: list[dict] = []
+
+    def skip(self, kind: str, title: str, ledger: dict | None) -> None:
+        self[kind] += 1
+        ledger = ledger or {}
+        self.problems.append({
+            "kind": kind, "title": title, "date": clean(ledger.get("Date")),
+            "amount": clean(ledger.get("Debit Less Credit")),
+            "description": clean(ledger.get("Description"))})

@@ -138,16 +138,24 @@ Correct a category in whichever place is at hand. A category re-picked, a row de
 note typed or a row added in a `plaid_*` Sheet becomes a budget edit in the app on the
 next run. A budget category, exclusion or note set in the analyzer is written into the
 Sheet that holds the row; an exclusion deletes the row. When both sides changed the same
-cell differently since they last agreed, the run reports it and changes neither: make
-one side match the other and the next run settles it. Only one-transaction edits move —
+cell differently since they last agreed, the run reports it and changes neither. Choose the
+value you want on the analyzer's **Data issues** page, and the next run writes it to every
+Sheet that still exists; the values you did not choose stay in
+`<data_root>/sheet_sync/settled.jsonl`. Only one-transaction edits move —
 turning a pattern into a merchant rule stays a decision in the analyzer's Rules tab.
-Deleting a Sheet keeps the edits you made in it, except where you have since decided
-otherwise in the app or in a Sheet you still have.
+Deleting a Sheet keeps the edits you made in it, and one that disagrees with the app or
+with another Sheet is a conflict like any other. A Sheet that loses most of its rows at
+once is held until you confirm that you meant it.
+
+A damaged file, or one that is missing although it existed before, stops the step before
+anything is written, and the message says how to restore it. Every such problem in any step
+is repeated at the end of the run and stays on the Data issues page until you mark it as
+seen.
 
 The step runs the converter's `mine_edits.py`, the analyzer's `tools/sheet_sync.py`, then
 the converter's `push_edits.py`, inside the pipeline lock so the imported edits are in
 that run's data push. State and reports live in `<data_root>/sheet_sync/`
-(`conflicts.jsonl` lists what was left for you).
+(`conflicts.jsonl` and `problems.jsonl` list what was left for you).
 
 One-time setup:
 

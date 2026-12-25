@@ -152,11 +152,20 @@ review, follow the project-local `audit-transactions` skill
   that row, located by the hidden `ID` column. The analyzer's `tools/sheet_sync.py`
   decides per cell (rules in `sheet_merge/`) against the last value both sides agreed on
   (`<data_root>/sheet_sync/base.jsonl`): only one side moved → copy it across; both
-  moved differently → report in `conflicts.jsonl`, touch neither. Edits outlive a deleted
-  Sheet: they still count, but give way to the app and to a Sheet that exists. Only household
+  moved differently → report in `conflicts.jsonl`, touch neither. **Never pick a winner**:
+  a deleted Sheet's edits still count and still conflict, and a Sheet that loses most of its
+  rows at once is held as one conflict. The household settles them on the analyzer's Data
+  issues page (`sheet_conflicts.py`). Only household
   decisions count as the app's side — a rule change or re-audit never rewrites a
   Sheet; the 2e three-way report (master workbook, plaid Sheets, app) surfaces those.
   It never generalizes an edit into a merchant or phrase rule. Converter halves:
   `mine_edits.py` (read), `push_edits.py` (write, manifest Sheets only).
+- **Data problems are never silent, and unreadable data is never overwritten**: whatever is
+  damaged, missing or left out goes through the component's `issues.report` (analyzer:
+  `data_issues.report`), not a bare print. The pipeline repeats all of them at the end of the
+  run and the analyzer keeps them until marked as seen. A line that cannot be parsed is set
+  aside in `<file>.damaged` before its file is rewritten. A file that is missing although the
+  sync relied on it before stops the sync: read as empty, it would look like the household
+  undid every edit.
 - READMEs are the current truth.
 - Component-level `CLAUDE.md` files hold per-component specifics.

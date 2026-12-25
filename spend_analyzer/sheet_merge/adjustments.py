@@ -5,7 +5,8 @@ from collections import Counter, defaultdict
 
 import budget_edits
 
-from sheet_merge.model import TRANSACTION_ID, Index, clean, is_warning, parse_date, parse_money
+from sheet_merge.model import (IMPORT_AS, TRANSACTION_ID, Counts, Index, clean, is_warning, parse_date,
+                               parse_money)
 
 
 def _adjustment_key(chosen: dict) -> tuple:
@@ -26,7 +27,7 @@ def _hand_typed(row: dict) -> dict | None:
 
 
 def wanted_adjustments(edits: list[dict], index: Index, raw: dict[str, dict], known: set[str],
-                        conflicts: list[dict], counts: dict[str, int],
+                        conflicts: list[dict], counts: Counts, original: dict,
                         ) -> tuple[dict[str, list[tuple[str, dict]]], set[str]]:
     """``{file_id: [(title, set block)]}`` for the usable hand-typed rows, and the sheets
     holding one that could not be read, whose adjustments must not be revoked meanwhile."""
@@ -40,26 +41,36 @@ def wanted_adjustments(edits: list[dict], index: Index, raw: dict[str, dict], kn
             counts["skipped_warning"] += 1
             continue
         if not file_id:
-            counts["skipped_unmatched"] += 1
+            counts.skip("skipped_unmatched", title, row)
             continue
         copied_id = clean(row.get(TRANSACTION_ID))
         if copied_id and ((file_id, copied_id) in index.rows or copied_id in raw):
             # Splitting a charge by copying its row: the bank transaction still counts in
             # full, so importing the copy would count part of it twice.
-            counts["skipped_copied_row"] += 1
+            counts.skip("skipped_copied_row", title, row)
             continue
         chosen = _hand_typed(row)
         if chosen is None:
             unreadable.add(file_id)
-            counts["skipped_incomplete" if parse_money(row.get("Debit Less Credit"))
-                   else "skipped_no_amount"] += 1
+            counts.skip("skipped_incomplete" if parse_money(row.get("Debit Less Credit"))
+                        else "skipped_no_amount", title, row)
+            continue
+        row_id = "added:" + "|".join(str(chosen[part]) for part in
+                                     ("date", "amount", "description", "budget_category"))
+        if (file_id, row_id, IMPORT_AS) in original:
+            chosen["budget_category"] = original[(file_id, row_id, IMPORT_AS)]
+            if chosen["budget_category"]:
+                wanted[file_id].append((title, chosen))
             continue
         if chosen["budget_category"] not in known:
             unreadable.add(file_id)
             counts["skipped_unknown_category"] += 1
             conflicts.append({"kind": "unknown_category", "file_id": file_id, "title": title,
-                              "row_id": "added:" + chosen["description"], "field": "category",
-                              "value": chosen["budget_category"]})
+                              "row_id": row_id, "field": "category",
+                              "value": chosen["budget_category"],
+                              "row": {"date": clean(row.get("Date")),
+                                      "amount": clean(row.get("Debit Less Credit")),
+                                      "description": chosen["description"]}})
             continue
         wanted[file_id].append((title, chosen))
     return wanted, unreadable

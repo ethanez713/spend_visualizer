@@ -37,6 +37,10 @@ it never edits records — category fixes append INTENTS to the transformer's lo
 - Budget offsets apply under either actuals source: the converter ledger has no source
   rows (it drops transfers), so it borrows them from the archive. Toggled off, the
   source rows are left out of both.
+- The Data issues page settles Sheet conflicts: the choice is an ordinary budget edit plus a
+  line in `<data root>/sheet_sync/settled.jsonl`, in that order, so an interrupted save
+  raises the conflict again instead of losing it. That file and `logs/data_issues.json` are
+  the only things the UI writes outside the intent log and its own data folder.
 - Merchant merges are `merchant_alias` intents in the same log (`merchant_merge.py`), applied in
   `enrich` before recurrence detection. They only group rows; raw records and category overrides
   never change.

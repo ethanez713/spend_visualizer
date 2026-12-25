@@ -8,11 +8,17 @@ from collections.abc import Sequence, Set as AbstractSet
 import budget_edits
 
 from sheet_merge.adjustments import deletion_blocked, reconcile_adjustments, wanted_adjustments
-from sheet_merge.model import (EXCLUDED, PENDING_NOTE, TRANSACTION_ID, WARNING, Cell, Index, SyncPlan,
-                               blank_counts, clean, index_manifest, is_warning, parse_date, parse_money)
+from sheet_merge.conflicts import sheet_values
+from sheet_merge.model import (EXCLUDED, IMPORT_AS, PENDING_NOTE, ROW_GONE, TRANSACTION_ID, WARNING, Cell,
+                               Counts, Index, SyncPlan, app_values, clean, index_manifest, is_warning, parse_date,
+                               parse_money)
 
 
 _UNSUPPORTED_FIELDS = ("Date", "Debit Less Credit", "Source")
+
+# A Sheet cleared by accident looks like a household that deleted every row on purpose.
+_MASS_DELETION_ROWS = 5
+_MASS_DELETION_SHARE = 0.5
 
 
 def _sheet_note(before: dict | None, after: dict | None) -> str:
@@ -55,24 +61,6 @@ def _changed_fields(edit: dict) -> dict[str, str]:
         if note != _sheet_note(before, before):
             changed["note"] = note
     return changed
-
-
-def _app_values(override: dict | None) -> dict[str, str | None]:
-    """Category and note the household has decided, or None where it has no opinion.
-
-    An exclusion is the sentinel. A note with no category edit is not an exclusion,
-    and a computed budget category is not an opinion — callers pass ``overrides_for``
-    only.
-    """
-    if not override:
-        return {"category": None, "note": None}
-    category = None
-    if override.get("edit"):
-        chosen = override.get("category")
-        category = clean(chosen) if isinstance(chosen, str) and clean(chosen) else EXCLUDED
-    note = override.get("note")
-    note = clean(note) if isinstance(note, str) and clean(note) else None
-    return {"category": category, "note": note}
 
 
 def _decide(base: str, sheet: str, opinion: str | None) -> tuple[str, str | None]:
@@ -163,7 +151,7 @@ def _rows_possibly_edited(edit: dict, index: Index) -> set[tuple[str, str]]:
 
 def _usable_edits(edits: list[dict], index: Index, raw: dict[str, dict],
                   shown: dict[tuple[str, str], str],
-                  counts: dict[str, int]) -> tuple[list[dict], set[tuple[str, str]]]:
+                  counts: Counts) -> tuple[list[dict], set[tuple[str, str]]]:
     """The edits the merge can act on, and the rows whose edit was skipped: what those show
     is unknown, so neither side of them may be written."""
     usable = []
@@ -171,9 +159,10 @@ def _usable_edits(edits: list[dict], index: Index, raw: dict[str, dict],
     for edit in edits:
         types = set(edit.get("edit_types") or [])
         sheet = edit.get("sheet") or {}
-        file_id = sheet.get("file_id")
+        file_id, title = sheet.get("file_id"), sheet.get("title") or ""
+        row = edit.get("before") or edit.get("after")
         if not file_id:
-            counts["skipped_unmatched"] += 1
+            counts.skip("skipped_unmatched", title, row)
             continue
         # A warning row is one the pipeline uploaded (the baseline note carries the
         # mark). A household note that starts with the mark is ignored later, as a note.
@@ -183,11 +172,11 @@ def _usable_edits(edits: list[dict], index: Index, raw: dict[str, dict],
         upstream = edit.get("upstream") or {}
         txn = upstream.get("transaction_id")
         if upstream.get("ambiguous"):
-            counts["skipped_ambiguous"] += 1
+            counts.skip("skipped_ambiguous", title, row)
             frozen |= _rows_possibly_edited(edit, index)
             continue
         if not upstream.get("matched") or not txn:
-            counts["skipped_unmatched"] += 1
+            counts.skip("skipped_unmatched", title, row)
             frozen |= _rows_possibly_edited(edit, index)
             continue
         row_id = index.row_id_in(file_id, txn)
@@ -196,13 +185,13 @@ def _usable_edits(edits: list[dict], index: Index, raw: dict[str, dict],
             counts["skipped_warning"] += 1
             continue
         if "row_deleted" in types and deletion_blocked(index, file_id, txn, raw, shown):
-            counts["skipped_pending_delete"] += 1
+            counts.skip("skipped_pending_delete", title, row)
             frozen.add((file_id, row_id))
             continue
         before, after = edit.get("before") or {}, edit.get("after") or {}
         if after and any(clean(before.get(name)) != clean(after.get(name))
                          for name in _UNSUPPORTED_FIELDS):
-            counts["skipped_unsupported_field"] += 1
+            counts.skip("skipped_unsupported_field", title, row)
         usable.append(edit)
     return usable, frozen
 
@@ -254,9 +243,9 @@ def _overlay_edits(cells: dict[tuple[str, str], Cell], edits: list[dict],
                 file_id=file_id, title=sheet.get("title") or "", row_id=row_id,
                 txn=shown.get(key, txn), uploaded=clean(before.get("Category")),
                 ledger=dict(before), in_manifest=False, changed=changed, after=after,
-                sheet_created=sheet.get("created_time") or "")
+                sheet_rows=sheet.get("baseline_rows") or 0)
             continue
-        cell.sheet_created = sheet.get("created_time") or ""
+        cell.sheet_rows = sheet.get("baseline_rows") or 0
         cell.changed.update(changed)
         if after is not None:
             cell.after = after
@@ -264,26 +253,59 @@ def _overlay_edits(cells: dict[tuple[str, str], Cell], edits: list[dict],
             cell.title = sheet.get("title") or ""
 
 
-def _settle_deleted(group: list[Cell], name: str, gone: AbstractSet[str],
-                    ) -> tuple[list[Cell], list[Cell]]:
-    """The cells that still speak for one transaction's field, and those overruled.
+def _remember_decisions(settled: Sequence[tuple[dict, str | None]], cells: dict[tuple[str, str], Cell],
+                        original: dict, counts: Counts) -> None:
+    """Take what each settled conflict's Sheets show as dealt with, so that only a later
+    change to them is news. A Sheet that changed since the decision is weighed afresh."""
+    for conflict, chosen in settled:
+        name = conflict["field"]
+        for value in sheet_values(conflict):
+            key = (value["file_id"], value["row_id"])
+            if value["row_id"].startswith("added:"):
+                original[(*key, IMPORT_AS)] = chosen or ""
+                continue
+            cell = cells.get(key)
+            if cell is None or _observed(cell, name) != value["value"]:
+                continue
+            original[(*key, name)] = value["value"]
+            if value["value"] == EXCLUDED:
+                original[(*key, ROW_GONE)] = "accepted"
+        counts["settled"] += 1
 
-    Nobody can settle a disagreement inside a deleted Sheet, so its edit gives way to one in
-    a Sheet that still exists, then to a newer deleted Sheet's. Otherwise it stands, and a
-    remaining Sheet that only shows its upload does not contradict it.
-    """
-    deleted = [cell for cell in group if cell.file_id in gone]
-    remaining = [cell for cell in group if cell.file_id not in gone]
-    edited = [cell for cell in deleted if name in cell.changed]
-    if not edited or any(name in cell.changed for cell in remaining):
-        return remaining, deleted
-    newest = max(edited, key=lambda cell: cell.sheet_created)
-    return [newest], [cell for cell in deleted if cell is not newest]
+
+def _hold_mass_deletions(cells: dict[tuple[str, str], Cell], original: dict,
+                         conflicts: list[dict]) -> set[tuple[str, str, str]]:
+    by_sheet: dict[str, list[Cell]] = defaultdict(list)
+    for cell in cells.values():
+        by_sheet[cell.file_id].append(cell)
+    held = set()
+    for file_id, group in by_sheet.items():
+        fresh = [cell for cell in group if cell.changed.get("category") == EXCLUDED
+                 and original.get((file_id, cell.row_id, "category")) != EXCLUDED]
+        total = max(len(group), *(cell.sheet_rows for cell in group))
+        if len(fresh) < _MASS_DELETION_ROWS or len(fresh) <= total * _MASS_DELETION_SHARE:
+            continue
+        held |= {(file_id, cell.row_id, "category") for cell in fresh}
+        conflicts.append({
+            "kind": "mass_deletion", "file_id": file_id, "title": fresh[0].title, "row_id": "",
+            "field": "category", "total": total,
+            "values": [{"file_id": file_id, "title": cell.title, "row_id": cell.row_id,
+                        "value": EXCLUDED} for cell in sorted(fresh, key=lambda cell: cell.row_id)]})
+    return held
 
 
-def _cross_sheet(cells: dict[tuple[str, str], Cell], conflicts: list[dict],
-                 counts: dict[str, int], gone: AbstractSet[str]) -> set[tuple[str, str, str]]:
-    """One transaction, two sheets, two values: import neither, unless one is deleted."""
+def _speaks(cell: Cell, name: str, original: dict, gone: AbstractSet[str]) -> bool:
+    """Whether a Sheet's value still has to be weighed. One it already agreed on, or that the
+    household settled, is not news, and an untouched row in a deleted Sheet says nothing."""
+    if cell.file_id in gone and name not in cell.changed:
+        return False
+    return original.get((cell.file_id, cell.row_id, name)) != _observed(cell, name)
+
+
+def _cross_sheet(cells: dict[tuple[str, str], Cell], conflicts: list[dict], counts: Counts,
+                 original: dict, held: set[tuple[str, str, str]],
+                 gone: AbstractSet[str]) -> set[tuple[str, str, str]]:
+    """One transaction, two sheets, two values: import neither."""
     grouped: dict[str, list[Cell]] = defaultdict(list)
     for cell in cells.values():
         grouped[cell.txn].append(cell)
@@ -292,11 +314,13 @@ def _cross_sheet(cells: dict[tuple[str, str], Cell], conflicts: list[dict],
         if len({cell.file_id for cell in group}) < 2:
             continue
         for name in ("category", "note"):
-            speaking, overruled = _settle_deleted(group, name, gone)
-            blocked |= {(cell.file_id, cell.row_id, name) for cell in overruled}
-            observed = {}
-            for cell in speaking:
-                observed[cell.file_id] = (cell, _observed(cell, name))
+            speaking = [cell for cell in group if (cell.file_id, cell.row_id, name) not in held
+                        and _speaks(cell, name, original, gone)]
+            if any(cell.file_id in gone for cell in speaking):
+                # The remaining Sheet's untouched row does not contradict an edit whose own
+                # Sheet is gone: it only shows what was uploaded.
+                speaking = [cell for cell in speaking if name in cell.changed]
+            observed = {cell.file_id: (cell, _observed(cell, name)) for cell in speaking}
             if len({value for _, value in observed.values()}) < 2:
                 continue
             values = [{"file_id": cell.file_id, "title": cell.title, "row_id": cell.row_id,
@@ -304,8 +328,7 @@ def _cross_sheet(cells: dict[tuple[str, str], Cell], conflicts: list[dict],
                       for _, (cell, value) in sorted(observed.items())]
             conflicts.append({"kind": "cross_sheet", "row_id": txn, "field": name, "values": values})
             counts["skipped_cross_sheet"] += 1
-            for cell, _ in observed.values():
-                blocked.add((cell.file_id, cell.row_id, name))
+            blocked |= {(cell.file_id, cell.row_id, name) for cell in speaking}
     return blocked
 
 
@@ -319,13 +342,13 @@ def _restore(base: dict, original: dict, key: tuple[str, str, str]) -> None:
 def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, dict],
            frozen: set[tuple[str, str]], heads: dict[str, dict[str, str]], overrides: dict[str, dict], known: set[str], base: dict, original: dict,
            blocked: set[tuple[str, str, str]], intents: list[dict], outbox: list[dict],
-           conflicts: list[dict], counts: dict[str, int], gone: AbstractSet[str]) -> None:
+           conflicts: list[dict], counts: Counts, gone: AbstractSet[str]) -> None:
     pulled: set[tuple[str, str, str]] = set()
     for key in sorted(cells):
         if key in frozen:
             continue
         cell = cells[key]
-        opinion = _app_values(overrides.get(cell.txn))
+        opinion = app_values(overrides.get(cell.txn))
         for name in ("category", "note"):
             field_key = (cell.file_id, cell.row_id, name)
             if field_key in blocked:
@@ -335,9 +358,11 @@ def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, d
             sheet_val = (_sheet_category(cell, base_val, heads) if name == "category"
                          else cell.changed.get(name, uploaded))
             if sheet_val is None:
-                counts["skipped_unconfirmed"] += 1
+                counts.skip("skipped_unconfirmed", cell.title, cell.ledger)
                 continue
-            if (name == "category" and sheet_val not in (uploaded, EXCLUDED)
+            if name == "category" and sheet_val != EXCLUDED:
+                base.pop((cell.file_id, cell.row_id, ROW_GONE), None)
+            if (name == "category" and sheet_val not in (uploaded, base_val, EXCLUDED)
                     and sheet_val not in known):
                 counts["skipped_unknown_category"] += 1
                 conflicts.append({"kind": "unknown_category", "file_id": cell.file_id,
@@ -347,9 +372,11 @@ def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, d
             action, agreed = _decide(base_val, sheet_val, opinion[name])
             if action == "same":
                 continue
-            if cell.file_id in gone and action in ("push", "conflict"):
-                continue  # the app has moved on, and there is no Sheet left to write
+            if action == "push" and cell.file_id in gone:
+                continue  # agreed once, and the app moved on: no Sheet is left to write
             if action == "push" and sheet_val == EXCLUDED:
+                if (cell.file_id, cell.row_id, ROW_GONE) in original:
+                    continue
                 action = "conflict"  # the row is gone from the sheet, so there is no cell to write
             if action == "conflict":
                 conflicts.append({"kind": "value_conflict", "file_id": cell.file_id,
@@ -364,7 +391,7 @@ def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, d
                 # build_edit cannot record an empty note, and there is no "clear note"
                 # intent. Leave the previous note where it is.
                 if name == "note" and not agreed:
-                    counts["skipped_cleared_note"] += 1
+                    counts.skip("skipped_cleared_note", cell.title, cell.ledger)
                     continue
                 assert agreed is not None
                 marker = (cell.txn, name, agreed)
@@ -373,14 +400,14 @@ def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, d
                     continue
                 record = _record_for(raw, cell)
                 if record is None:
-                    counts["skipped_missing_record"] += 1
+                    counts.skip("skipped_missing_record", cell.title, cell.ledger)
                     continue
                 base[field_key] = agreed
                 try:
                     intents.append(_intent(record, name, agreed, cell))
                 except ValueError:
                     _restore(base, original, field_key)
-                    counts["skipped_incomplete"] += 1
+                    counts.skip("skipped_incomplete", cell.title, cell.ledger)
                     continue
                 pulled.add(marker)
                 counts["pulled"] += 1
@@ -400,14 +427,16 @@ def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, d
 def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
          raw_records, overrides: dict[str, dict], known_categories, *,
          heads: dict[str, list[dict]] | None = None, imported: Sequence[dict] = (),
-         gone: AbstractSet[str] = frozenset()) -> SyncPlan:
+         gone: AbstractSet[str] = frozenset(),
+         settled: Sequence[tuple[dict, str | None]] = ()) -> SyncPlan:
     """Three-way merge. Pure: every input is a value, nothing is read or written.
 
     ``raw_records`` is ``{transaction_id: raw record}`` (or a list of those records).
     ``overrides`` is the ``budget_edits.overrides_for`` map. ``known_categories`` is
     the budget vocabulary; a Sheet category outside it is reported, not imported.
     ``heads`` is ``read_heads`` and ``imported`` is ``budget_edits.sheet_adjustments``.
-    ``gone`` names the deleted Sheets, whose edits still count (``_settle_deleted``).
+    ``gone`` names the deleted Sheets, whose edits still count and still conflict.
+    ``settled`` pairs each conflict the household decided with the value it chose.
     """
     heads = heads or {}
     if isinstance(raw_records, dict):
@@ -419,8 +448,8 @@ def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
     original = {(row["file_id"], row["row_id"], row["field"]): row["value"]
                 for row in base_rows
                 if row.get("file_id") and row.get("row_id") and row.get("field")}
-    base = dict(original)
-    counts = blank_counts()
+    prior = _base_rows(original)
+    counts = Counts()
     intents: list[dict] = []
     conflicts: list[dict] = []
     outbox: list[dict] = []
@@ -431,16 +460,19 @@ def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
     changed: list[dict] = []
     for edit in edits:
         (added if "row_added" in (edit.get("edit_types") or []) else changed).append(edit)
-    wanted, unreadable = wanted_adjustments(added, index, raw, known, conflicts, counts)
-    revoked = reconcile_adjustments(wanted, unreadable, list(imported), heads, index,
-                                     intents, counts)
     usable, frozen = _usable_edits(changed, index, raw, shown, counts)
     cells = _seed_cells(index, shown)
     _overlay_edits(cells, usable, index, shown)
-    blocked = _cross_sheet(cells, conflicts, counts, gone)
-    _merge(cells, index=index, raw=raw, frozen=frozen, heads=_head_categories(heads), overrides=overrides, known=known, base=base,
-           original=original, blocked=blocked, intents=intents, outbox=outbox,
-           conflicts=conflicts, counts=counts, gone=gone)
+    _remember_decisions(settled, cells, original, counts)
+    base = dict(original)
+    wanted, unreadable = wanted_adjustments(added, index, raw, known, conflicts, counts, original)
+    revoked = reconcile_adjustments(wanted, unreadable, list(imported), heads, index,
+                                     intents, counts)
+    held = _hold_mass_deletions(cells, original, conflicts)
+    blocked = held | _cross_sheet(cells, conflicts, counts, original, held, gone)
+    _merge(cells, index=index, raw=raw, frozen=frozen, heads=_head_categories(heads),
+           overrides=overrides, known=known, base=base, original=original, blocked=blocked,
+           intents=intents, outbox=outbox, conflicts=conflicts, counts=counts, gone=gone)
 
     outbox.sort(key=lambda line: (line["file_id"], line["row_id"], line["action"], line.get("value", "")))
     conflicts.sort(key=lambda line: (line.get("kind", ""), line.get("file_id", ""),
@@ -450,4 +482,4 @@ def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
     return SyncPlan(intents=intents, outbox=outbox, conflicts=conflicts,
                     base=_base_rows(base), counts=counts,
                     rows=[_display_row(cells[key]) for key in sorted(cells)],
-                    prior=_base_rows(original), revoked=revoked)
+                    prior=prior, revoked=revoked, problems=counts.problems)

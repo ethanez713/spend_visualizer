@@ -24,6 +24,7 @@ from periods import CUSTOM, DEFAULT_PRESET, PRESETS, preset_range
 from views import cashflow, merchants, overview, spending, suggestions
 from views import signoff as signoff_view
 from views import corrections_view, rules_view
+from views import data_issues_view
 from views import qc as qc_view
 
 st.set_page_config(page_title="Spend analyzer", layout="wide")
@@ -85,6 +86,7 @@ def main() -> None:
     to_review = signoff_view.queue(df)
 
     n_review, n_suggestions = len(to_review), len(suggestions.pending(df))
+    n_issues = data_issues_view.count()
     maintain = {
         "Review": st.Page(lambda: signoff_view.render(df, to_review, budget), url_path="review",
                           title=_counted("Review", n_review)),
@@ -92,9 +94,12 @@ def main() -> None:
                                title=_counted("Suggestions", n_suggestions)),
         "Overrides": st.Page(corrections_view.render, title="Overrides", url_path="overrides"),
         "Rules": st.Page(lambda: rules_view.render(df), title="Rules", url_path="rules"),
+        "Data issues": st.Page(lambda: data_issues_view.render(df, budget), url_path="data-issues",
+                               title=_counted("Data issues", n_issues)),
         "Checks": st.Page(lambda: qc_view.render(cube, qc, spec), title="Checks", url_path="checks"),
     }
-    todo = [(maintain["Review"], plural(n_review, "transaction") + " to review") if n_review else None,
+    todo = [(maintain["Data issues"], plural(n_issues, "data issue")) if n_issues else None,
+            (maintain["Review"], plural(n_review, "transaction") + " to review") if n_review else None,
             (maintain["Suggestions"], plural(n_suggestions, "suggestion")) if n_suggestions else None]
     analyze = {
         "Overview": st.Page(lambda: overview.render(cube, spec, earliest, anchor, [t for t in todo if t]),
@@ -109,7 +114,7 @@ def main() -> None:
                              title="Cash flow", url_path="cash-flow"),
     }
     page = st.navigation({"": list(analyze.values()),
-                          _counted("Maintain", n_review + n_suggestions): list(maintain.values())},
+                          _counted("Maintain", n_review + n_suggestions + n_issues): list(maintain.values())},
                          position="top")
     page_nav.register({**analyze, **maintain})
     _follow_old_view_link({**analyze, **maintain})

@@ -15,6 +15,25 @@ def format_counts(counts: dict[str, int], *, dry_run: bool = False) -> str:
     return ("dry-run\n" if dry_run else "") + f"sheet sync: {moved or 'nothing to do'}\n"
 
 
+def plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" + ("" if count == 1 else "s")
+
+
+# Why the sync leaves an edit alone. A kind missing here is counted but not a problem.
+PROBLEM_WORDS = {
+    "skipped_unmatched": "no bank transaction matches this row",
+    "skipped_ambiguous": "several bank transactions match this row",
+    "skipped_pending_delete": "the row was deleted while its charge was pending, or the charge is gone",
+    "skipped_no_amount": "the hand-typed row has no amount",
+    "skipped_incomplete": "the row lacks a date, a description or a category",
+    "skipped_missing_record": "the transaction is not in the archive",
+    "skipped_unconfirmed": "the Sheet's current category for this row could not be confirmed",
+    "skipped_copied_row": "a copied bank row would count the charge twice",
+    "skipped_unsupported_field": "a changed date, amount or person does not carry over",
+    "skipped_cleared_note": "clearing a note does not carry over",
+}
+
+
 def _show_date(value) -> str:
     text = clean(value)
     for fmt in DATE_FORMATS:
@@ -86,6 +105,7 @@ def format_plan(plan: SyncPlan, *, dry_run: bool = False) -> str:
     by_txn = _row_by_txn(plan)
     sections: dict[tuple[str, str], list[tuple]] = defaultdict(list)
     cross: list[tuple] = []
+    left_out: list[tuple] = []
 
     def place(file_id: str, title: str, date: str, amount: str, description: str,
               field: str, change: str, *, conflict: bool = False) -> None:
@@ -138,6 +158,11 @@ def format_plan(plan: SyncPlan, *, dry_run: bool = False) -> str:
 
     for conflict in plan.conflicts:
         kind = conflict.get("kind")
+        if kind == "mass_deletion":
+            rows = len(conflict["values"])
+            place(conflict["file_id"], conflict["title"], "", "", "", "category",
+                  f"conflict: {rows} of {conflict['total']} rows were deleted at once", conflict=True)
+            continue
         if kind == "cross_sheet":
             values = conflict.get("values") or []
             facts = None
@@ -153,7 +178,8 @@ def format_plan(plan: SyncPlan, *, dry_run: bool = False) -> str:
                                  conflict.get("field") or "", f"conflict: {shown}")
             cross.append((_sort_date((facts or {}).get("date") or ""), text))
             continue
-        facts = by_id.get((conflict.get("file_id") or "", conflict.get("row_id") or ""))
+        facts = by_id.get((conflict.get("file_id") or "", conflict.get("row_id") or ""),
+                          {**(conflict.get("row") or {}), "file_id": "", "row_id": ""})
         field = conflict.get("field") or ""
         if kind == "value_conflict":
             change = f"conflict: sheet {conflict.get('sheet') or ''} ≠ app {conflict.get('app') or ''}"
@@ -166,6 +192,11 @@ def format_plan(plan: SyncPlan, *, dry_run: bool = False) -> str:
               (facts or {}).get("date") or "", (facts or {}).get("amount") or "",
               (facts or {}).get("description") or "", field, change, conflict=True)
 
+    for problem in plan.problems:
+        text = _listing_line(_show_date(problem["date"]), problem["amount"], problem["description"],
+                             "not carried over", PROBLEM_WORDS[problem["kind"]])
+        left_out.append((_sort_date(problem["date"]), problem["title"], text))
+
     titles = [title for title, _file in sections]
     chunks = ["dry-run"] if dry_run else []
     for title, file_id in sorted(sections):
@@ -177,6 +208,10 @@ def format_plan(plan: SyncPlan, *, dry_run: bool = False) -> str:
         chunks.append("cross-sheet")
         for _sort, text in sorted(cross):
             chunks.append(f"  {text}")
+    if left_out:
+        chunks.append("left alone")
+        for _sort, title, text in sorted(left_out):
+            chunks.append(f"  {title}: {text}" if title else f"  {text}")
     body = "\n".join(chunks)
     counts = format_counts(plan.counts, dry_run=False).rstrip("\n")
     if body:

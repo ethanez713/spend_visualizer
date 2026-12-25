@@ -20,6 +20,7 @@ import manual_edits
 import state
 from tests._liveguard import digest_all
 from tests.ui._harness import boot
+from views import data_issues_view
 
 
 @pytest.fixture(autouse=True)
@@ -39,6 +40,8 @@ def isolate_writes(monkeypatch, tmp_path):
     # The persisted hide-rules store is the third UI write path (state.py).
     monkeypatch.setattr(state, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(state, "STORE", tmp_path / "data" / "hidden_rules.json")
+    # Conflicts are settled and issues marked as seen under the data root itself.
+    monkeypatch.setattr(data_issues_view, "ROOT", tmp_path / "data_root")
     return edits
 
 

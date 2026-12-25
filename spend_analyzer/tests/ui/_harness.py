@@ -17,7 +17,8 @@ APP = str(ROOT / "app.py")
 
 
 VIEWS = ["Overview", "Spending", "Budget", "Merchants",
-         "Cash flow", "Review", "Suggestions", "Overrides", "Rules", "Checks"]
+         "Cash flow", "Review", "Suggestions", "Overrides", "Rules",
+         "Data issues", "Checks"]
 
 
 def go(at: AppTest, view: str) -> AppTest:
