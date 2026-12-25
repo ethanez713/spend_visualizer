@@ -366,6 +366,8 @@ def render(cube: Cube, spec: GroupingSpec, budget: Budget, window: int) -> None:
         if table["_hidden"].any():
             hidden_names = table.loc[table["_hidden"], "Category"].tolist()
             st.caption(f"Hidden from totals: {md_text(', '.join(hidden_names))}")
+        if any(rule["dim"] != "tier1" for rule in state.hidden_rules()):
+            st.caption("Other things you have hidden, such as a merchant, still count here.")
 
     if not projects.empty:
         st.subheader("Projects")
