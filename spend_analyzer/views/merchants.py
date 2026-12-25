@@ -103,7 +103,11 @@ def render(cube: Cube, spec: GroupingSpec, anchor: date) -> None:
     st.subheader("Top merchants")
     table = _merchant_table(rows).head(_TOP_MERCHANTS).reset_index(drop=True)
     table["_hidden"] = table["_mid"].map(lambda m: state.is_hidden("merchant_id", m))
-    show = table[["Logo", "Merchant", "Category", "Total", "Visits", "Avg", "First", "Last"]]
+    columns = ["Merchant", "Category", "Total", "Visits", "Avg", "First", "Last"]
+    logos = st.toggle("Show logos", key="merchant_logos",
+                      help="Your browser loads them from Plaid's servers, which then see "
+                           "which merchants are on screen.")
+    show = table[["Logo", *columns] if logos else columns]
     st.caption(f"The {len(table)} largest by spend. Select a row to open that merchant, "
                "or search every merchant below.")
     table_key = rows_key("merchant_pick", table["_mid"])

@@ -148,8 +148,8 @@ log around each test and fails if either changed.
 ## Security posture
 
 - The server binds to loopback, makes no network call, and has Streamlit telemetry off.
-  Fonts are served from `static/`. The one request the browser makes to a third party is for
-  merchant logos on the Merchants page, from the address Plaid supplies.
+  Fonts are served from `static/`. Merchant logos come from the address Plaid supplies, so
+  they load only while "Show logos" is on.
 - Bank text (payees, notes) is escaped before it reaches Markdown, and CSV exports are
   escaped against formula injection.
 - Files the app writes are `0600`.
