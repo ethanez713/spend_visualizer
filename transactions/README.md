@@ -107,10 +107,9 @@ an expired consent looks exactly like a month with no spending. Pass
 
 #### When a bank's consent expires
 
-`app.py` can only link a bank as a **new** Item. Plaid issues new transaction ids for a
-new Item, so the bank's last 24 months arrive a second time beside the rows already
-stored, and the new Item uses another of your slots. Restoring the existing Item needs
-Plaid Link's update mode, which `app.py` does not implement.
+Start `app.py` as in Step 1 and click **Reconnect** beside the bank. Don't use **Connect a
+bank** for it: that links a **new** Item, whose transactions have new ids, so the bank's last
+24 months arrive a second time beside the rows already stored, and it uses another slot.
 
 ### CSV columns (55)
 

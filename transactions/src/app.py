@@ -33,11 +33,15 @@ def index():
 @app.route("/linked")
 def linked():
     # require_owner=False: this must keep working on a pre-migration tokens file.
-    return jsonify([t["institution"] for t in load_tokens(require_owner=False)])
+    return jsonify([{"institution": t["institution"], "item_id": t["item_id"]}
+                    for t in load_tokens(require_owner=False)])
 
 
 @app.route("/create_link_token", methods=["POST"])
 def create_link_token():
+    item_id = (request.get_json(silent=True) or {}).get("item_id")
+    if item_id:
+        return _reconnect_token(item_id)
     req = LinkTokenCreateRequest(
         user=LinkTokenCreateRequestUser(client_user_id=app.config["OWNER"]),
         client_name="Transactions Exporter",
@@ -49,6 +53,28 @@ def create_link_token():
         transactions=LinkTokenTransactions(days_requested=730),
     )
     resp = get_client().link_token_create(req)
+    return jsonify({"link_token": resp["link_token"]})
+
+
+def _reconnect_token(item_id):
+    """A token for Plaid's update mode, which renews the consent of an Item that is already
+    linked. Its access token, transaction ids and slot stay the same, so there is nothing to
+    exchange afterwards. Plaid rejects this request if it names products."""
+    entry = next((t for t in load_tokens(require_owner=False) if t["item_id"] == item_id), None)
+    if entry is None:
+        return jsonify({"error": "no such linked bank"}), 404
+    req = LinkTokenCreateRequest(
+        user=LinkTokenCreateRequestUser(client_user_id=entry.get("owner") or app.config["OWNER"]),
+        client_name="Transactions Exporter",
+        country_codes=[CountryCode("US")],
+        language="en",
+        access_token=entry["access_token"],
+    )
+    try:
+        resp = get_client().link_token_create(req)
+    except Exception as e:  # Plaid outage or a removed Item — return JSON, not an HTML 500
+        app.logger.warning("Reconnect token failed: %s", e)
+        return jsonify({"error": "Plaid refused to reconnect this bank"}), 502
     return jsonify({"link_token": resp["link_token"]})
 
 

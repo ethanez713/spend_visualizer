@@ -10,6 +10,7 @@
     button { font-size: 1.1rem; padding: 0.75rem 1.5rem; cursor: pointer; border-radius: 8px;
              border: 1px solid #2a5; background: #2a5; color: #fff; }
     button:disabled { opacity: 0.5; cursor: default; }
+    button.small { font-size: 0.9rem; padding: 0.3rem 0.7rem; background: none; color: #2a5; }
     #status { margin-top: 1.25rem; font-size: 1rem; min-height: 1.5em; }
     ul { padding-left: 1.25rem; }
     .muted { color: #666; font-size: 0.9rem; }
@@ -28,6 +29,7 @@
   <div id="status"></div>
 
   <h2>Linked banks</h2>
+  <p class="muted">Reconnect renews a bank whose consent expired. It keeps the same history and uses no slot.</p>
   <ul id="linked-list"><li class="muted">none yet</li></ul>
 
   <script>
@@ -41,22 +43,52 @@
       return el;
     }
 
+    function showStatus(text, className) {
+      const span = document.createElement("span");
+      span.className = className;
+      span.textContent = text;
+      statusEl.replaceChildren(span);
+    }
+
+    function linkedRow(bank) {
+      const row = li(`${bank.institution} `);
+      const button = document.createElement("button");
+      button.className = "small";
+      button.textContent = "Reconnect";
+      button.setAttribute("aria-label", `Reconnect ${bank.institution}`);
+      button.addEventListener("click", () => startLink(bank));
+      row.append(button);
+      return row;
+    }
+
     async function refreshLinked() {
       const res = await fetch("/linked");
-      const names = await res.json();
+      const banks = await res.json();
       listEl.replaceChildren(
-        ...(names.length ? names.map(n => li(n)) : [li("none yet", "muted")])
+        ...(banks.length ? banks.map(linkedRow) : [li("none yet", "muted")])
       );
     }
 
-    async function startLink() {
+    async function startLink(reconnecting) {
       statusEl.textContent = "Requesting link token…";
-      const res = await fetch("/create_link_token", { method: "POST" });
-      const { link_token } = await res.json();
+      const res = await fetch("/create_link_token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reconnecting ? { item_id: reconnecting.item_id } : {}),
+      });
+      const { link_token, error } = await res.json().catch(() => ({}));
+      if (!link_token) {
+        showStatus(`Link failed: ${error || res.status}`, "err");
+        return;
+      }
 
       const handler = Plaid.create({
         token: link_token,
         onSuccess: async (public_token) => {
+          if (reconnecting) {
+            showStatus(`Reconnected: ${reconnecting.institution}`, "ok");
+            return;
+          }
           statusEl.textContent = "Exchanging token…";
           const r = await fetch("/exchange", {
             method: "POST",
@@ -65,16 +97,10 @@
           });
           const data = await r.json();
           if (!r.ok) {
-            const span = document.createElement("span");
-            span.className = "err";
-            span.textContent = `Link failed: ${data.error || r.status}`;
-            statusEl.replaceChildren(span);
+            showStatus(`Link failed: ${data.error || r.status}`, "err");
             return;
           }
-          const ok = document.createElement("span");
-          ok.className = "ok";
-          ok.textContent = `Linked: ${data.institution}`;
-          statusEl.replaceChildren(ok);
+          showStatus(`Linked: ${data.institution}`, "ok");
           refreshLinked();
         },
         onExit: (err) => {
@@ -82,16 +108,13 @@
             statusEl.textContent = "Link closed.";
             return;
           }
-          const span = document.createElement("span");
-          span.className = "err";
-          span.textContent = `Exited: ${err.error_message || err.error_code}`;
-          statusEl.replaceChildren(span);
+          showStatus(`Exited: ${err.error_message || err.error_code}`, "err");
         },
       });
       handler.open();
     }
 
-    document.getElementById("link-button").addEventListener("click", startLink);
+    document.getElementById("link-button").addEventListener("click", () => startLink());
     refreshLinked();
   </script>
 </body>

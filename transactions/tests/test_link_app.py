@@ -10,6 +10,11 @@ class FakePlaid:
     def __init__(self, *, exchange_error=None, item_error=None):
         self.exchange_error = exchange_error
         self.item_error = item_error
+        self.link_requests = []
+
+    def link_token_create(self, request):
+        self.link_requests.append(request.to_dict())
+        return {"link_token": "link-1"}
 
     def item_public_token_exchange(self, request):
         if self.exchange_error:
@@ -74,3 +79,36 @@ def given_form_post_when_exchanged_then_refused(browser):
 
     assert response.status_code == 400
     assert load_tokens() == []
+
+
+def given_linked_bank_when_reconnected_then_plaid_gets_its_token_and_the_browser_does_not(browser):
+    plaid = FakePlaid()
+    client = browser(plaid)
+    client.post("/exchange", json={"public_token": "public-1"})
+    before = load_tokens()
+
+    response = client.post("/create_link_token", json={"item_id": "item-1"})
+
+    assert response.get_json() == {"link_token": "link-1"}
+    (sent,) = plaid.link_requests
+    assert sent["access_token"] == "access-1"
+    assert "products" not in sent and "transactions" not in sent
+    assert load_tokens() == before
+    assert client.get("/linked").get_json() == [{"institution": "Globex Bank", "item_id": "item-1"}]
+
+
+def given_unknown_bank_when_reconnected_then_404_and_plaid_is_not_asked(browser):
+    plaid = FakePlaid()
+    response = browser(plaid).post("/create_link_token", json={"item_id": "item-9"})
+
+    assert response.status_code == 404
+    assert plaid.link_requests == []
+
+
+def given_no_bank_named_when_token_requested_then_a_new_link_asks_for_full_history(browser):
+    plaid = FakePlaid()
+    browser(plaid).post("/create_link_token", json={})
+
+    (sent,) = plaid.link_requests
+    assert "access_token" not in sent
+    assert sent["transactions"]["days_requested"] == 730
