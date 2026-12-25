@@ -157,5 +157,5 @@ review, follow the project-local `audit-transactions` skill
   Sheet; the 2e three-way report (master workbook, plaid Sheets, app) surfaces those.
   It never generalizes an edit into a merchant or phrase rule. Converter halves:
   `mine_edits.py` (read), `push_edits.py` (write, manifest Sheets only).
-- `PLAN.md` files are historical design docs; READMEs are the current truth.
+- READMEs are the current truth.
 - Component-level `CLAUDE.md` files hold per-component specifics.

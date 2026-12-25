@@ -24,7 +24,7 @@ Today that's impossible:
 
 The user's mental model — "Transportation can be in **both** Discretionary and Necessary" —
 is a **facet** model: necessity is orthogonal to the category hierarchy, exactly like the
-existing person / channel / geo / recurrence facets (PLAN.md §6.5). The current design
+existing person / channel / geo / recurrence facets. The current design
 conflates the two.
 
 ## Goal
@@ -79,5 +79,5 @@ necessity value).
   Discretionary"): the hack keeps the invariant but **removes rideshare from the
   Transportation group** in the wheel, which the user explicitly did not want ("its
   transportation/rideshare classification is correct"). The facet model is the design
-  PLAN.md already endorses for every other cross-cutting dimension, so necessity should
+  used for every other cross-cutting dimension, so necessity should
   match.
