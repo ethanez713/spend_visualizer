@@ -70,6 +70,16 @@ def read_heads(directory: Path) -> dict[str, list[dict]]:
     return heads
 
 
+def deleted_sheets(root: Path, *sources: list[dict]) -> set[str]:
+    """Sheets on file that Drive did not list at the last mine; none when it left no list."""
+    listing = root / "sheet_edits" / "drive_sheets.json"
+    if not listing.is_file():
+        return set()
+    known = {row.get("file_id") or (row.get("sheet") or {}).get("file_id")
+             for rows in sources for row in rows}
+    return known - {None} - set(json.loads(listing.read_text(encoding="utf-8")))
+
+
 def _dumps(rows: list[dict]) -> str:
     return "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows)
 
@@ -147,7 +157,8 @@ def execute(root: Path, *, dry_run: bool = False, accept_backfill: bool = False)
     imported = budget_edits.sheet_adjustments(str(log)) if manual_edits.status() is None else []
     result = plan(edits, manifest, base_rows, raw, overrides,
                   categories_for(root, manifest, overrides),
-                  heads=read_heads(root / "sheet_edits" / "snapshots"), imported=imported)
+                  heads=read_heads(root / "sheet_edits" / "snapshots"), imported=imported,
+                  gone=deleted_sheets(root, edits, manifest))
     if dry_run or (first_run and not accept_backfill):
         print(format_plan(result, dry_run=True), end="")
         if first_run and not accept_backfill:

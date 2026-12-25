@@ -64,13 +64,13 @@ def _added(txn_id="", title="July", **ledger):
 
 
 def _plan(edits=(), manifest=None, base=(), raw=None, overrides=None, known=None,
-          heads=None, imported=()):
+          heads=None, imported=(), gone=frozenset()):
     if manifest is None:
         manifest = [_manifest()]
     if raw is None:
         raw = _raw()
     return plan(list(edits), list(manifest), list(base), raw, overrides or {},
-                     KNOWN if known is None else known, heads=heads, imported=imported)
+                     KNOWN if known is None else known, heads=heads, imported=imported, gone=gone)
 
 
 def _base(plan):
@@ -265,6 +265,57 @@ def test_deletion_and_recategory_of_the_same_row_conflict():
 
     assert result.intents == []
     assert {value["value"] for value in result.conflicts[0]["values"]} == {EXCLUDED, "Dining Out"}
+
+
+def _created(edit, day):
+    return {**edit, "sheet": {**edit["sheet"], "created_time": f"{day}T00:00:00Z"}}
+
+
+TWO_SHEETS = [_manifest(file_id="f1"), _manifest(file_id="f2", title="July copy")]
+
+
+def test_an_edit_in_a_deleted_sheet_still_counts():
+    result = _plan([_category_edit()], manifest=TWO_SHEETS, gone={"f1"})
+
+    assert [intent["set"] for intent in result.intents] == [{"budget_category": "Dining Out"}]
+    assert result.conflicts == []
+
+
+def test_a_remaining_sheets_edit_overrules_a_deleted_sheets():
+    edits = [_category_edit(), _category_edit("Travel", file_id="f2", title="July copy")]
+
+    result = _plan(edits, manifest=TWO_SHEETS, gone={"f1"})
+
+    assert [intent["set"] for intent in result.intents] == [{"budget_category": "Travel"}]
+    assert result.conflicts == [] and result.counts["skipped_cross_sheet"] == 0
+
+
+def test_the_newer_of_two_deleted_sheets_wins_whatever_order_they_are_stored_in():
+    edits = [_created(_category_edit("Travel", file_id="f2", title="July copy"), "2026-08-04"),
+             _created(_category_edit(), "2026-07-01")]
+
+    for stored in (edits, edits[::-1]):
+        result = _plan(stored, manifest=TWO_SHEETS, gone={"f1", "f2"})
+        assert [intent["set"] for intent in result.intents] == [{"budget_category": "Travel"}]
+        assert result.conflicts == []
+
+
+def test_a_later_app_edit_beats_a_deleted_sheet_and_is_not_sent_to_it():
+    overrides = {"t1": {"category": "Travel", "edit": "e1"}}
+    agreed = [{"file_id": "f1", "row_id": "t1", "field": "category", "value": "Dining Out"}]
+
+    for base in ((), agreed):
+        result = _plan([_category_edit()], base=base, overrides=overrides, gone={"f1"})
+        assert result.intents == [] and result.outbox == [] and result.conflicts == []
+
+
+def test_an_imported_edit_from_a_deleted_sheet_reaches_the_remaining_one():
+    overrides = {"t1": {"category": "Dining Out", "edit": "e1"}}
+
+    result = _plan([_category_edit()], manifest=TWO_SHEETS, overrides=overrides, gone={"f1"})
+
+    assert [(line["file_id"], line["value"]) for line in result.outbox] == [("f2", "Dining Out")]
+    assert result.conflicts == []
 
 
 def test_app_change_pushes_an_outbox_line_and_does_not_pull():
@@ -751,6 +802,15 @@ def test_accept_backfill_appends_intents_and_writes_base(tmp_path):
 
     assert tool.main(["--data-root", str(root), "--accept-backfill"]) == 0
     assert (root / "plaid_category_transformer" / "data" / "manual_edits.jsonl").read_text(encoding="utf-8") == log
+
+
+def test_a_sheet_drive_no_longer_lists_is_deleted_and_no_listing_means_none_are(tmp_path):
+    root = _root(tmp_path, [_category_edit()], [_manifest(file_id="f2")], ["Groceries"])
+    edits, manifest = [_category_edit()], [_manifest(file_id="f2")]
+
+    assert tool.deleted_sheets(root, edits, manifest) == set()
+    (root / "sheet_edits" / "drive_sheets.json").write_text('["f2"]', encoding="utf-8")
+    assert tool.deleted_sheets(root, edits, manifest) == {"f1"}
 
 
 def test_accept_backfill_of_an_empty_plan_creates_base(tmp_path):

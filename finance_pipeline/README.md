@@ -141,6 +141,8 @@ Sheet that holds the row; an exclusion deletes the row. When both sides changed 
 cell differently since they last agreed, the run reports it and changes neither: make
 one side match the other and the next run settles it. Only one-transaction edits move —
 turning a pattern into a merchant rule stays a decision in the analyzer's Rules tab.
+Deleting a Sheet keeps the edits you made in it, except where you have since decided
+otherwise in the app or in a Sheet you still have.
 
 The step runs the converter's `mine_edits.py`, the analyzer's `tools/sheet_sync.py`, then
 the converter's `push_edits.py`, inside the pipeline lock so the imported edits are in

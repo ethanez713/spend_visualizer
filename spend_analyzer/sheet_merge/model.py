@@ -71,6 +71,7 @@ class Cell:
     in_manifest: bool
     changed: dict = field(default_factory=dict)
     after: dict | None = None
+    sheet_created: str = ""
 
 
 class Index:

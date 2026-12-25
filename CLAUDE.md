@@ -152,7 +152,8 @@ review, follow the project-local `audit-transactions` skill
   that row, located by the hidden `ID` column. The analyzer's `tools/sheet_sync.py`
   decides per cell (rules in `sheet_merge/`) against the last value both sides agreed on
   (`<data_root>/sheet_sync/base.jsonl`): only one side moved → copy it across; both
-  moved differently → report in `conflicts.jsonl`, touch neither. Only household
+  moved differently → report in `conflicts.jsonl`, touch neither. Edits outlive a deleted
+  Sheet: they still count, but give way to the app and to a Sheet that exists. Only household
   decisions count as the app's side — a rule change or re-audit never rewrites a
   Sheet; the 2e three-way report (master workbook, plaid Sheets, app) surfaces those.
   It never generalizes an edit into a merchant or phrase rule. Converter halves:

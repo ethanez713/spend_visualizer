@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Sequence, Set as AbstractSet
 
 import budget_edits
 
@@ -253,8 +253,10 @@ def _overlay_edits(cells: dict[tuple[str, str], Cell], edits: list[dict],
             cells[key] = Cell(
                 file_id=file_id, title=sheet.get("title") or "", row_id=row_id,
                 txn=shown.get(key, txn), uploaded=clean(before.get("Category")),
-                ledger=dict(before), in_manifest=False, changed=changed, after=after)
+                ledger=dict(before), in_manifest=False, changed=changed, after=after,
+                sheet_created=sheet.get("created_time") or "")
             continue
+        cell.sheet_created = sheet.get("created_time") or ""
         cell.changed.update(changed)
         if after is not None:
             cell.after = after
@@ -262,9 +264,26 @@ def _overlay_edits(cells: dict[tuple[str, str], Cell], edits: list[dict],
             cell.title = sheet.get("title") or ""
 
 
+def _settle_deleted(group: list[Cell], name: str, gone: AbstractSet[str],
+                    ) -> tuple[list[Cell], list[Cell]]:
+    """The cells that still speak for one transaction's field, and those overruled.
+
+    Nobody can settle a disagreement inside a deleted Sheet, so its edit gives way to one in
+    a Sheet that still exists, then to a newer deleted Sheet's. Otherwise it stands, and a
+    remaining Sheet that only shows its upload does not contradict it.
+    """
+    deleted = [cell for cell in group if cell.file_id in gone]
+    remaining = [cell for cell in group if cell.file_id not in gone]
+    edited = [cell for cell in deleted if name in cell.changed]
+    if not edited or any(name in cell.changed for cell in remaining):
+        return remaining, deleted
+    newest = max(edited, key=lambda cell: cell.sheet_created)
+    return [newest], [cell for cell in deleted if cell is not newest]
+
+
 def _cross_sheet(cells: dict[tuple[str, str], Cell], conflicts: list[dict],
-                 counts: dict[str, int]) -> set[tuple[str, str, str]]:
-    """One transaction, two sheets, two values: import neither."""
+                 counts: dict[str, int], gone: AbstractSet[str]) -> set[tuple[str, str, str]]:
+    """One transaction, two sheets, two values: import neither, unless one is deleted."""
     grouped: dict[str, list[Cell]] = defaultdict(list)
     for cell in cells.values():
         grouped[cell.txn].append(cell)
@@ -273,8 +292,10 @@ def _cross_sheet(cells: dict[tuple[str, str], Cell], conflicts: list[dict],
         if len({cell.file_id for cell in group}) < 2:
             continue
         for name in ("category", "note"):
+            speaking, overruled = _settle_deleted(group, name, gone)
+            blocked |= {(cell.file_id, cell.row_id, name) for cell in overruled}
             observed = {}
-            for cell in group:
+            for cell in speaking:
                 observed[cell.file_id] = (cell, _observed(cell, name))
             if len({value for _, value in observed.values()}) < 2:
                 continue
@@ -298,7 +319,7 @@ def _restore(base: dict, original: dict, key: tuple[str, str, str]) -> None:
 def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, dict],
            frozen: set[tuple[str, str]], heads: dict[str, dict[str, str]], overrides: dict[str, dict], known: set[str], base: dict, original: dict,
            blocked: set[tuple[str, str, str]], intents: list[dict], outbox: list[dict],
-           conflicts: list[dict], counts: dict[str, int]) -> None:
+           conflicts: list[dict], counts: dict[str, int], gone: AbstractSet[str]) -> None:
     pulled: set[tuple[str, str, str]] = set()
     for key in sorted(cells):
         if key in frozen:
@@ -326,6 +347,8 @@ def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, d
             action, agreed = _decide(base_val, sheet_val, opinion[name])
             if action == "same":
                 continue
+            if cell.file_id in gone and action in ("push", "conflict"):
+                continue  # the app has moved on, and there is no Sheet left to write
             if action == "push" and sheet_val == EXCLUDED:
                 action = "conflict"  # the row is gone from the sheet, so there is no cell to write
             if action == "conflict":
@@ -376,13 +399,15 @@ def _merge(cells: dict[tuple[str, str], Cell], *, index: Index, raw: dict[str, d
 
 def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
          raw_records, overrides: dict[str, dict], known_categories, *,
-         heads: dict[str, list[dict]] | None = None, imported: Sequence[dict] = ()) -> SyncPlan:
+         heads: dict[str, list[dict]] | None = None, imported: Sequence[dict] = (),
+         gone: AbstractSet[str] = frozenset()) -> SyncPlan:
     """Three-way merge. Pure: every input is a value, nothing is read or written.
 
     ``raw_records`` is ``{transaction_id: raw record}`` (or a list of those records).
     ``overrides`` is the ``budget_edits.overrides_for`` map. ``known_categories`` is
     the budget vocabulary; a Sheet category outside it is reported, not imported.
     ``heads`` is ``read_heads`` and ``imported`` is ``budget_edits.sheet_adjustments``.
+    ``gone`` names the deleted Sheets, whose edits still count (``_settle_deleted``).
     """
     heads = heads or {}
     if isinstance(raw_records, dict):
@@ -412,10 +437,10 @@ def plan(edits: list[dict], manifest: list[dict], base_rows: list[dict],
     usable, frozen = _usable_edits(changed, index, raw, shown, counts)
     cells = _seed_cells(index, shown)
     _overlay_edits(cells, usable, index, shown)
-    blocked = _cross_sheet(cells, conflicts, counts)
+    blocked = _cross_sheet(cells, conflicts, counts, gone)
     _merge(cells, index=index, raw=raw, frozen=frozen, heads=_head_categories(heads), overrides=overrides, known=known, base=base,
            original=original, blocked=blocked, intents=intents, outbox=outbox,
-           conflicts=conflicts, counts=counts)
+           conflicts=conflicts, counts=counts, gone=gone)
 
     outbox.sort(key=lambda line: (line["file_id"], line["row_id"], line["action"], line.get("value", "")))
     conflicts.sort(key=lambda line: (line.get("kind", ""), line.get("file_id", ""),
