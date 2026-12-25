@@ -9,6 +9,7 @@ from .config import LLM_ENABLED_BY_DEFAULT
 from .manual import DEFAULT_EDITS
 from .paths import DATA_DIR, DATA_ROOT, SECRETS_DIR
 from .rules import DEFAULT_MEMORY
+from .run_lock import hold_run_lock
 from .schema import PROCESS_CONFIDENCE, VALID_CONFIDENCE_LEVELS
 from .sessions import claude_apply_run, claude_export_run, edit_run, review_run
 from .transformer import run
@@ -128,6 +129,10 @@ def main():
                  + (f"unknown level(s): {','.join(sorted(unknown))}" if unknown
                     else "no levels given")
                  + f" (valid: {','.join(sorted(VALID_CONFIDENCE_LEVELS))})")
+
+    # A plain run is a step of the pipeline, which already holds the lock.
+    if args.edit or args.review or args.claude_apply:
+        hold_run_lock(DATA_ROOT)
 
     if args.edit:
         edit_run(

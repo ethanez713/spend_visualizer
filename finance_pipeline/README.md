@@ -87,7 +87,8 @@ repo root.
 The data steps (and the data push) run under an exclusive lock on
 `<data_root>/.pipeline.lock`, so a scheduled run and a manual one can't
 interleave on the same machine; a second run exits immediately with a clear
-message. The lock is released before the UI step. Scheduled/server runs are
+message. The categorizer's `--review`, `--edit` and `--claude-apply` sessions hold the
+same lock until they end, so a scheduled run skips its turn while one is open. The lock is released before the UI step. Scheduled/server runs are
 `deploy/`'s job — see `deploy/RUNBOOK.md`.
 
 Interactive review of flagged categorizations is *not* part of the pipeline — run it
