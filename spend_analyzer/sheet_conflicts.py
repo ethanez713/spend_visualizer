@@ -83,11 +83,11 @@ def choices(conflict: dict, known: list[str]) -> list[tuple[str | None, str]]:
         keep = f"Keep the app's: {show(app)}"
     else:
         keep = "Leave the app without a note" if note else "Leave the app as it is"
-    offered = [(KEEP, keep)]
+    offered: list[tuple[str | None, str]] = [(KEEP, keep)]
     where: dict[str, list[str]] = {}
-    for value in sheet_values(conflict):
-        gone = " (deleted)" if value["file_id"] in conflict.get("deleted", ()) else ""
-        where.setdefault(value["value"], []).append(f"{value['title'] or value['file_id']}{gone}")
+    for cell in sheet_values(conflict):
+        gone = " (deleted)" if cell["file_id"] in conflict.get("deleted", ()) else ""
+        where.setdefault(cell["value"], []).append(f"{cell['title'] or cell['file_id']}{gone}")
     for value, sheets in where.items():
         # An empty note cannot be recorded as an edit, and an unknown category has no budget line.
         usable = value if note else value == EXCLUDED or value in known

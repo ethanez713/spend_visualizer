@@ -121,9 +121,9 @@ def deleted_sheets(root: Path, *sources: list[dict]) -> set[str]:
     listing = _drive_listing(root)
     if listing is None:
         return set()
-    known = {row.get("file_id") or (row.get("sheet") or {}).get("file_id")
-             for rows in sources for row in rows}
-    return known - {None} - listing
+    known = {file_id for rows in sources for row in rows
+             if (file_id := row.get("file_id") or (row.get("sheet") or {}).get("file_id"))}
+    return known - listing
 
 
 def _write_if_changed(path: Path, text: str) -> None:

@@ -43,8 +43,8 @@ def render(df: pd.DataFrame, budget: Budget) -> None:
     try:
         conflicts = sheet_conflicts.unsettled(ROOT)
         left_alone = sheet_conflicts.problems(ROOT)
-    except sheet_conflicts.DamagedFile as damaged:
-        st.error(f"{damaged}. Run the pipeline again to write it afresh, or restore it from the "
+    except sheet_conflicts.DamagedFile as problem:
+        st.error(f"{problem}. Run the pipeline again to write it afresh, or restore it from the "
                  "data repo's history.")
         conflicts, left_alone = [], []
     issues, damaged = data_issues.unseen(ROOT), _damaged()
