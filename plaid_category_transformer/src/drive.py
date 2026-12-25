@@ -10,6 +10,7 @@ from datetime import datetime
 
 import persister
 
+from . import issues
 from .manual import load_intents, parse_intents
 from .paths import SECRETS_DIR
 from .private_files import open_private
@@ -105,8 +106,8 @@ def _log_adopt_conflicts(conflict_log: str | None, report, prior: dict,
                 "local": prior[tid],
                 "remote": remote[tid],
             }, ensure_ascii=False) + "\n")
-    print(f"  drive head: both versions of {len(report.conflicts)} conflict(s) "
-          f"logged to {conflict_log}")
+    issues.report(f"Your two computers had categorized {len(report.conflicts)} transaction(s) "
+                  f"differently. The newer audit was kept; both versions are in {conflict_log}.")
 
 
 def _with_newest_claude_stamps(merged: dict[str, dict], remote: dict[str, dict]) -> dict:

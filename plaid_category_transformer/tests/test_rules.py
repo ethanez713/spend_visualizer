@@ -171,7 +171,7 @@ def given_unreadable_memory_when_saved_then_the_old_file_is_kept(tmp_path, make_
     memory.remember(make_record(), "FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE")
     memory.save()
 
-    assert "could not read merchant memory" in capsys.readouterr().err
+    assert "merchant memory cannot be read" in capsys.readouterr().err
     assert (tmp_path / "merchant_memory.json.unreadable").read_text() == '{"ent:a": {"primary": "TRAV'
     assert MerchantMemory(str(path)).lookup(make_record()) is not None
 

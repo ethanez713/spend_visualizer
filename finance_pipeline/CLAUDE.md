@@ -23,6 +23,8 @@ two machines legitimately write it — see the transformer's CLAUDE.md).
   automated identity and must stay loud-on-failure (the deploy timer's OnFailure
   alert relies on the non-zero exit). No-remote is a warn-and-continue, not an
   error (desktop repos may have no origin).
+- `src/issues.py` collects what the steps report through `SPEND_DATA_ISSUES`. A step that is
+  skipped or fails non-fatally goes through `_warn_skip`, so that it is in that list too.
 - `tools/migrate_multiuser.py`: one-off owner back-fill for pre-multi-user data
   (scan-then-apply, idempotent, aborts on foreign owners). Operates on tokens.json
   (repo .secrets) + the stores under the data root (`--data-root` to override).

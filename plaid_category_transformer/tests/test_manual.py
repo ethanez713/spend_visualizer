@@ -522,3 +522,15 @@ def given_newer_intent_for_a_namesake_when_matched_then_the_older_name_rule_stil
     matched = ManualIndex([by_name, namesake]).match(make_record(merchant_entity_id="ent_mine"))
 
     assert matched is by_name
+
+
+def given_a_corrupt_line_in_the_log_when_loaded_then_it_is_reported_and_kept(tmp_path, monkeypatch):
+    from src import manual
+    reported = tmp_path / "issues"
+    monkeypatch.setenv("SPEND_DATA_ISSUES", str(reported))
+    log = tmp_path / "manual_edits.jsonl"
+    log.write_text('{"id": "a"}\n{"id": "b", "ac\n')
+
+    assert manual.load_intents(str(log)) == [{"id": "a"}]
+    assert (tmp_path / "manual_edits.jsonl.damaged").read_text() == '{"id": "b", "ac\n'
+    assert "corrupt line 2" in reported.read_text()

@@ -5,7 +5,6 @@ Intentionally wide: every populated field Plaid returns (nested objects flattene
 here and never stored in the records themselves.
 """
 import json
-import sys
 
 import persister
 from plaid.exceptions import ApiException
@@ -109,8 +108,8 @@ def get_account_meta(client, tokens) -> dict:
                     "account_subtype": _v(str(a.get("subtype")) if a.get("subtype") else ""),
                 }
         except ApiException as e:
-            print(f"  warn: accounts_get failed for {t['institution']}: {e.body}",
-                  file=sys.stderr)
+            persister.issues.report(f"Account names for {t['institution']} could not be fetched: "
+                                    f"{e.body}")
     return meta
 
 

@@ -17,8 +17,9 @@ remote at the next reconcile) and makes a false deletion of real history impossi
 In steady state every count in the log is ~0; a nonzero added/stale count means the
 cursor path missed a delta — that signal is the point of this safety net.
 """
-import sys
 from datetime import date, timedelta
+
+import persister
 
 from .fetch_window import _fetch_window_items
 from .plaid_client import (
@@ -84,10 +85,7 @@ def run_overfetch(client, tokens, raw_store: dict, *,
             items_failed += 1
 
     if items_ok == 0:
-        print(
-            "  overfetch: every item failed — nothing merged; will retry next run",
-            file=sys.stderr,
-        )
+        persister.issues.report("The 90-day check reached no bank; it runs again next time.")
         return {"added": 0, "changed": 0, "stale": 0, "items_ok": 0}
 
     prior = dict(raw_store)
@@ -136,22 +134,17 @@ def run_overfetch(client, tokens, raw_store: dict, *,
     )
     if stale_ids:
         shown = ", ".join(stale_ids[:10]) + (", …" if len(stale_ids) > 10 else "")
-        print(
-            f"  overfetch: STALE — local but absent from Plaid's golden window; "
-            f"NOT deleted. Review data/overfetch_log.jsonl: {shown}",
-            file=sys.stderr,
-        )
+        persister.issues.report(
+            f"{len(stale_ids)} saved transaction(s) are missing from the bank's own list. They "
+            f"were kept; review data/overfetch_log.jsonl: {shown}")
 
     # Checkpoint the merged store before advancing the cadence clock (mirrors
     # sync_item's store-then-cursor order): a crash in between re-runs the overfetch.
     save_raw_store(raw_store, preset=CHECKPOINT_PRESET)
     # A permanently broken item must keep being re-checked, not wait out the interval.
     if items_failed:
-        print(
-            f"  overfetch: {items_failed} item(s) failed — cadence clock NOT advanced; "
-            "the full window will be re-checked next run.",
-            file=sys.stderr,
-        )
+        persister.issues.report(f"The 90-day check could not reach {items_failed} bank(s); it runs "
+                                "again next time.")
     elif not covers_every_item:
         print("  overfetch: only one user's banks were checked — cadence clock NOT advanced.")
     else:

@@ -56,6 +56,7 @@ import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import issues
 from .config import Config, default_config
 from .git_push import push_data
 
@@ -316,15 +317,15 @@ def convert_ledger(cfg: Config, args: argparse.Namespace) -> None:
         return
     print("\n━━━ convert (external budget ledger) ━━━")
     if cfg.converter_python is None or not cfg.converter_python.is_file():
-        print(f"  ⚠ converter configured at {cfg.converter_dir} but its venv python "
-              f"is missing ({cfg.converter_python}); skipping ledger regen. "
-              "Rebuild the converter's .venv, or unset its pointer.")
+        _warn_skip("convert", f"converter configured at {cfg.converter_dir} but its venv python "
+                   f"is missing ({cfg.converter_python}); skipping ledger regen. "
+                   "Rebuild the converter's .venv, or unset its pointer.")
         return
     t0 = time.monotonic()
     rc = subprocess.run(convert_cmd(cfg), cwd=cfg.converter_dir).returncode
     if rc != 0:
-        print(f"  ⚠ converter exited {rc}; the Budget tab will use the previous "
-              "ledger (or its built-in categorization). Core pipeline unaffected.")
+        _warn_skip("convert", f"converter exited {rc}; the Budget tab will use the previous "
+                   "ledger (or its built-in categorization).")
         return
     print(f"✓ convert finished in {time.monotonic() - t0:.0f}s → {cfg.budget_ledger_csv}")
 
@@ -344,9 +345,8 @@ def upload_sheet(cfg: Config) -> str | None:
         rc = subprocess.run(sheet_cmd(cfg, str(url_file)),
                             cwd=cfg.converter_dir).returncode
         if rc != 0:
-            print(f"  ⚠ sheet upload exited {rc}; no Sheet tab will be opened. "
-                  "Core pipeline unaffected — re-run refresh.py in the converter "
-                  "to retry the upload alone.")
+            _warn_skip("sheet", f"sheet upload exited {rc}; no Sheet tab will be opened. "
+                       "Re-run refresh.py in the converter to retry the upload alone.")
             return None
         if not url_file.is_file():
             print("  ⚠ converter succeeded but reported no Sheet URL (nothing new to "
@@ -360,6 +360,7 @@ def upload_sheet(cfg: Config) -> str | None:
 
 def _warn_skip(step: str, detail: str) -> None:
     print(f"  ⚠ {step}: {detail} Core pipeline unaffected.")
+    issues.add(f"{step}: {detail}")
 
 
 def sync_sheet(cfg: Config, args: argparse.Namespace) -> None:
@@ -532,34 +533,35 @@ def main(argv=None, cfg: Config | None = None) -> None:
     print(f"finance_pipeline — fetch → categorize → analyze   [{mode}]")
     preflight(cfg, args)
 
-    try:
-        with pipeline_lock(cfg.data_root):
-            run_step("fetch (transactions)", fetch_cmd(cfg, args),
-                     cfg.transactions_dir)
-            run_step("categorize (plaid_category_transformer)",
-                     categorize_cmd(cfg, args), cfg.transformer_dir)
-            convert_ledger(cfg, args)   # optional, non-fatal; before push so it's versioned
-            sync_sheet(cfg, args)        # optional, non-fatal; intents land in this commit
-            if args.push_data:
-                print("\n━━━ push data (git → origin) ━━━")
-                t0 = time.monotonic()
-                push_data(cfg.data_root)
-                print(f"✓ push data finished in {time.monotonic() - t0:.0f}s")
-    except KeyboardInterrupt:
-        # The subprocess got the same SIGINT and is already stopping; just exit cleanly
-        # instead of dumping a traceback. Nothing is half-written (components write
-        # atomically), so a plain re-run resumes from the durable state.
-        sys.exit("\n✖ Interrupted — pipeline stopped. Re-run ./run.py to resume.")
-
-    # Sheet upload, the master cross-check, and tab collection happen OUTSIDE
-    # the lock. Sheet sync stays inside, before the push, so the intents it
-    # appends are in this run's commit. A slow Google API must not block the
-    # next scheduled run, and the cross-check only reports.
     extra_urls: tuple[str, ...] = ()
-    if args.sheet:
-        sheet_url = upload_sheet(cfg)
-        extra_urls = ((sheet_url,) if sheet_url else ()) + tuple(pinned_urls(cfg.data_root))
-    crosscheck_master(cfg, args)
+    with issues.collected(cfg.data_root):
+        try:
+            with pipeline_lock(cfg.data_root):
+                run_step("fetch (transactions)", fetch_cmd(cfg, args),
+                         cfg.transactions_dir)
+                run_step("categorize (plaid_category_transformer)",
+                         categorize_cmd(cfg, args), cfg.transformer_dir)
+                convert_ledger(cfg, args)   # optional, non-fatal; before push so it's versioned
+                sync_sheet(cfg, args)        # optional, non-fatal; intents land in this commit
+                if args.push_data:
+                    print("\n━━━ push data (git → origin) ━━━")
+                    t0 = time.monotonic()
+                    push_data(cfg.data_root)
+                    print(f"✓ push data finished in {time.monotonic() - t0:.0f}s")
+        except KeyboardInterrupt:
+            # The subprocess got the same SIGINT and is already stopping; just exit cleanly
+            # instead of dumping a traceback. Nothing is half-written (components write
+            # atomically), so a plain re-run resumes from the durable state.
+            sys.exit("\n✖ Interrupted — pipeline stopped. Re-run ./run.py to resume.")
+
+        # Sheet upload, the master cross-check, and tab collection happen OUTSIDE
+        # the lock. Sheet sync stays inside, before the push, so the intents it
+        # appends are in this run's commit. A slow Google API must not block the
+        # next scheduled run, and the cross-check only reports.
+        if args.sheet:
+            sheet_url = upload_sheet(cfg)
+            extra_urls = ((sheet_url,) if sheet_url else ()) + tuple(pinned_urls(cfg.data_root))
+        crosscheck_master(cfg, args)
 
     if args.no_ui:
         print("\n✓ Data pipeline complete (--no-ui: skipping the Streamlit step).")

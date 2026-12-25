@@ -12,6 +12,7 @@ import json
 import sys
 import time
 
+import persister
 from plaid.exceptions import ApiException
 from plaid.model.transactions_sync_request import TransactionsSyncRequest
 from plaid.model.transactions_sync_request_options import TransactionsSyncRequestOptions
@@ -62,6 +63,8 @@ def report_failed_items(failed: list[str], n_tokens: int, *, allow: bool) -> Non
     """
     if not failed:
         return
+    persister.issues.report(f"No data this run from {len(failed)} of {n_tokens} linked bank(s): "
+                            f"{', '.join(failed)}.")
     print(
         f"\n{'✖' if not allow else '⚠'} fetch: {len(failed)} of {n_tokens} linked "
         f"bank(s) returned NO data this run:\n"

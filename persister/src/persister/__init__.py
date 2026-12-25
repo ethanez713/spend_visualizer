@@ -12,7 +12,9 @@ Public API:
     drive    — DriveSync (pull / push)
     audit    — log_reconcile
     csv_safe — csv_safe
+    issues   — report / set_aside
 """
+from . import issues
 from .audit import log_reconcile
 from .csv_safe import csv_safe
 from .drive_sync import AppendOnlyError, DrivePullError, DriveSync
@@ -43,6 +45,7 @@ __all__ = [
     "DrivePullError",
     "log_reconcile",
     "csv_safe",
+    "issues",
 ]
 
 __version__ = "0.1.0"

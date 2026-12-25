@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import tempfile
 
+from . import issues
 from .csv_safe import csv_safe as _csv_safe
 
 
@@ -28,53 +28,65 @@ def _json_default(o):
     return str(o)
 
 
-def _parse_jsonl_lines(lines, key_field: str) -> dict[str, dict]:
-    """Parse an iterable of text lines into ``{key: record}``, fail-soft per line."""
+def _parse_jsonl_lines(lines: list[bytes], key_field: str) -> tuple[dict[str, dict], dict[int, bytes]]:
+    """``{key: record}`` and the lines that hold none, by line number."""
     store: dict[str, dict] = {}
+    unusable: dict[int, bytes] = {}
     for lineno, line in enumerate(lines, 1):
         line = line.strip()
         if not line:
             continue
         try:
             obj = json.loads(line)
-        except json.JSONDecodeError as e:
-            print(f"  store: skipping malformed JSONL line {lineno}: {e}", file=sys.stderr)
-            continue
-        if not isinstance(obj, dict):
-            print(f"  store: skipping non-object JSONL line {lineno}", file=sys.stderr)
-            continue
-        key = obj.get(key_field)
+        except ValueError:
+            obj = None
+        key = obj.get(key_field) if isinstance(obj, dict) else None
         if key is None:
-            print(f"  store: skipping line {lineno} missing key field {key_field!r}",
-                  file=sys.stderr)
+            unusable[lineno] = line
             continue
         store[key] = obj  # keep-last wins for duplicate keys
-    return store
+    return store, unusable
+
+
+def _numbers(unusable: dict[int, bytes]) -> str:
+    shown = ", ".join(str(lineno) for lineno in list(unusable)[:10])
+    return f"line {shown}{', …' if len(unusable) > 10 else ''}"
 
 
 def load_jsonl(path: str, key_field: str = "transaction_id") -> dict[str, dict]:
     """Read newline-delimited JSON into ``{key: record}``.
 
-    Missing file → ``{}``. A malformed line is logged and skipped, never crashes.
+    Missing file → ``{}``. A line that holds no record is reported and kept in
+    ``<path>.damaged``, never a crash.
     """
     if not os.path.exists(path):
         return {}
-    with open(path, encoding="utf-8") as f:
-        return _parse_jsonl_lines(f, key_field)
+    with open(path, "rb") as f:
+        store, unusable = _parse_jsonl_lines(f.read().split(b"\n"), key_field)
+    if unusable:
+        aside = issues.set_aside(path, list(unusable.values()))
+        issues.report(f"{path}: {_numbers(unusable)} cannot be read, so that data is left out. "
+                      f"The damaged text is kept in {aside}.")
+    return store
 
 
 def load_jsonl_bytes(data: bytes | str | None,
                      key_field: str = "transaction_id") -> dict[str, dict]:
     """Parse in-memory JSONL bytes/str (e.g. a Drive ``pull()``) into ``{key: record}``.
 
-    ``None`` / empty → ``{}``. Same fail-soft semantics as :func:`load_jsonl`.
+    ``None`` / empty → ``{}``. A line that holds no record is reported; Drive keeps the
+    revision it came from.
     """
     if not data:
         return {}
-    text = data.decode("utf-8") if isinstance(data, bytes) else data
-    # Not splitlines(): that also breaks on U+2028, U+2029 and U+0085, which save_jsonl
-    # writes unescaped inside a record.
-    return _parse_jsonl_lines(text.split("\n"), key_field)
+    raw = data if isinstance(data, bytes) else data.encode("utf-8")
+    # Not splitlines() on text: that also breaks on U+2028, U+2029 and U+0085, which
+    # save_jsonl writes unescaped inside a record.
+    store, unusable = _parse_jsonl_lines(raw.split(b"\n"), key_field)
+    if unusable:
+        issues.report(f"The copy on Drive has unreadable data ({_numbers(unusable)}), which is "
+                      "left out. Drive's version history keeps it.")
+    return store
 
 
 def save_jsonl(path: str, store: dict[str, dict], key_field: str = "transaction_id") -> None:

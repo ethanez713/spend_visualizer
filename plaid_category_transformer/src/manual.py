@@ -40,6 +40,7 @@ import sys
 import uuid
 from datetime import datetime
 
+from . import issues
 from .incremental import HASH_PENDING_REVOKED, SOURCE_HASH_FIELD
 from .paths import DATA_DIR
 from .pfc_taxonomy import is_valid
@@ -84,7 +85,7 @@ def description_matches(record: dict, phrase: str) -> bool:
 
 
 def _warn(msg: str) -> None:
-    print(f"  manual: {msg}", file=sys.stderr)
+    issues.report(f"Your saved edits: {msg}")
 
 
 def snapshot_of(record: dict) -> dict:
@@ -226,7 +227,8 @@ def append_intent(path: str, intent: dict) -> dict:
 
 
 def parse_intents(raw: bytes, origin: str) -> list[dict]:
-    """The log's entries in file order; a corrupt line is skipped LOUDLY, never fatal."""
+    """The log's entries in file order; a corrupt line is skipped LOUDLY, never fatal.
+    One in the log on disk is set aside, because adopting the Drive copy rewrites that log."""
     out: list[dict] = []
     for lineno, line in enumerate(raw.split(b"\n"), 1):
         if not line.strip():
@@ -238,6 +240,8 @@ def parse_intents(raw: bytes, origin: str) -> list[dict]:
         if isinstance(entry, dict):
             out.append(entry)
         else:
+            if os.path.isfile(origin):
+                issues.set_aside(origin, [line])
             _warn(f"skipping corrupt line {lineno} in {origin}")
     return out
 

@@ -21,10 +21,10 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 import tempfile
 from dataclasses import dataclass
 
+from . import issues
 from .config import KEYWORD_RULES, POS_PREFIX_RULES, WEBSITE_RULES
 from .paths import SECRETS_DIR
 from .pfc_taxonomy import is_valid
@@ -105,8 +105,8 @@ class MerchantMemory:
                                   if entry.get("primary") and entry.get("detailed")}
             except (OSError, ValueError, AttributeError) as e:
                 self._unreadable = True
-                print(f"  rules: could not read merchant memory ({type(e).__name__}: {e}); "
-                      "running without it.", file=sys.stderr)
+                issues.report(f"The merchant memory cannot be read ({type(e).__name__}: {e}); "
+                              "running without it.")
 
     @staticmethod
     def _ent_key(entity_id) -> str | None:

@@ -16,9 +16,9 @@ stop the pipeline nor switch rules off unnoticed.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
+from . import issues
 from .pfc_taxonomy import is_valid
 
 TABLES = ("pos_prefix", "website", "keyword")
@@ -48,7 +48,7 @@ def _rule(entry) -> Rule:
 
 def load_personal_rules(path: Path) -> dict[str, list[Rule]]:
     def warn(problem) -> None:
-        print(f"  rules: {path}: {problem} — ignored", file=sys.stderr)
+        issues.report(f"Your own rules: {path}: {problem} — ignored")
 
     rules: dict[str, list[Rule]] = {table: [] for table in TABLES}
     if not path.is_file():

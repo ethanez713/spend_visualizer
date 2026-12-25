@@ -107,3 +107,20 @@ def given_derive_csv_when_written_then_columns_and_injection_guard(tmp_path, mak
     # Leading '=' neutralised with a quote; negative amount stays numeric (not quoted).
     assert lines[1].startswith("txn_1,'=cmd")
     assert lines[1].endswith(",-5.0")
+
+
+def given_a_damaged_line_when_the_store_is_loaded_and_saved_then_its_text_survives(tmp_path, monkeypatch):
+    reported = tmp_path / "issues"
+    monkeypatch.setenv("SPEND_DATA_ISSUES", str(reported))
+    path = tmp_path / "store.jsonl"
+    path.write_text('{"transaction_id": "a"}\n{"transaction_id": "b", "amou\n[1]\n')
+
+    for _ in range(2):
+        store = load_jsonl(str(path))
+    save_jsonl(str(path), store)
+
+    assert list(store) == ["a"]
+    aside = tmp_path / "store.jsonl.damaged"
+    assert aside.read_text() == '{"transaction_id": "b", "amou\n[1]\n'
+    assert aside.stat().st_mode & 0o777 == 0o600
+    assert "line 2, 3 cannot be read" in reported.read_text()
