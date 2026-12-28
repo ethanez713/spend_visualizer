@@ -33,6 +33,20 @@ def test_given_missing_archive_when_app_boots_then_friendly_error_not_crash(monk
     assert says(at, "Archive not found") and says(at, "missing.jsonl")
 
 
+def test_given_a_damaged_config_file_when_app_boots_then_it_names_the_file_and_line(monkeypatch, tmp_path):
+    import config_io
+    require_archive()
+    damaged = tmp_path / "budget.yaml"
+    damaged.write_text("categories:\n  Rent: [unclosed\n", encoding="utf-8")
+    load = config_io.load_budget
+    monkeypatch.setattr(config_io, "PERSONAL_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config_io, "load_budget", lambda: load(damaged))
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert says(at, "budget.yaml cannot be read") and says(at, "Line 3")
+
+
 def test_given_spending_and_budget_when_opened_then_averages_name_their_period(boot_app):
     columns = {c["t"]: c for c in data(boot_app("Spending"), "spend_grid_tier1")["columns"]}
     assert "Whole months only" in columns["Avg / mo"]["tip"]
@@ -96,6 +110,20 @@ def test_given_an_earlier_month_when_stepped_to_then_the_page_is_about_it(boot_a
     assert data(at, "month_figures") != now
     press(at, "month_on")
     assert data(at, "month_figures") == now
+
+
+@pytest.mark.parametrize("chosen", [None, "last_month"])
+def test_given_the_archives_first_month_when_opened_then_it_shows_without_a_comparison(boot_app, cube_df, chosen):
+    if cube_df["month"].nunique() < 2:
+        pytest.skip("one month in the archive")
+    at = boot_app("Month")
+    if chosen:
+        at.session_state["month_compare"] = chosen
+    for _ in range(cube_df["month"].nunique() - 1):
+        press(at, "month_back")
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert widget(at.radio, key="month_compare").options == ["Nothing earlier"]
 
 
 def test_given_every_line_of_the_checks_when_opened_then_the_sums_pass(boot_app):

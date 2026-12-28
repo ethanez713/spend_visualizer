@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import streamlit as st
+import yaml
 
 import manual_edits
 import page_nav
@@ -35,6 +36,13 @@ from views import signoff as signoff_view
 st.set_page_config(page_title="Household", layout="wide", initial_sidebar_state="auto")
 
 
+def _config_files() -> list[Path]:
+    """The personal pair sits under the data root: looked for under CONFIG_DIR, an edit to
+    them would silently never reach the cube."""
+    return [*(CONFIG_DIR / name for name in ("taxonomy.yaml", "budget_model.yaml", "app.yaml")),
+            *(PERSONAL_CONFIG_DIR / name for name in ("accounts.yaml", "budget.yaml"))]
+
+
 def _config_signature(app) -> tuple:
     """Cache key: archive, intent log and config file stats (mtime/size)."""
     sig = [manual_edits.edits_sig()]
@@ -43,18 +51,10 @@ def _config_signature(app) -> tuple:
             sig.append(stat_source(p).cache_key)
         except FileNotFoundError:
             sig.append((str(p), 0.0, 0))
-    # Each file must be stat'd in the dir it actually lives in: the personal
-    # pair sits under the data root, so statting them under CONFIG_DIR would
-    # silently never invalidate the cube when the user edits them.
-    for directory, name in ((CONFIG_DIR, "taxonomy.yaml"),
-                            (CONFIG_DIR, "budget_model.yaml"),
-                            (CONFIG_DIR, "app.yaml"),
-                            (PERSONAL_CONFIG_DIR, "accounts.yaml"),
-                            (PERSONAL_CONFIG_DIR, "budget.yaml")):
-        fp = directory / name
+    for fp in _config_files():
         if fp.exists():
             s = fp.stat()
-            sig.append((name, s.st_mtime, s.st_size))
+            sig.append((fp.name, s.st_mtime, s.st_size))
     return tuple(sig)
 
 
@@ -89,6 +89,27 @@ _PATHS = {"Conflicts": "data-issues"}
 
 def main() -> None:
     theme.apply()
+    try:
+        _run()
+    except yaml.YAMLError as error:
+        for fp in _config_files():
+            _say_if_damaged(fp)
+        raise error
+
+
+def _say_if_damaged(fp: Path) -> None:
+    if not fp.exists():
+        return
+    try:
+        _ = yaml.safe_load(fp.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        where = f"Line {mark.line + 1}: " if mark else ""
+        attention(f"{fp.name} cannot be read", f"{where}{getattr(error, 'problem', None) or error}. Correct the file, then reload the page.\n{fp}", tone="bad")
+        st.stop()
+
+
+def _run() -> None:
     app = load_app_config()
     missing = [p for p in app.resolved_archive_paths if not Path(p).exists()]
     if missing:

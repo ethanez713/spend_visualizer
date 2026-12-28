@@ -95,7 +95,7 @@ def _body(cube, bar, budget, rows, month, compare, present, n_review, to_review)
                     sched, n_review, to_review)
 
     left, right = st.columns([538, 680])
-    with left, ui.panel("curve", "Spending by day", _curve_note(compare, reference), stretch=True):
+    with left, ui.panel("curve", "Spending by day", _curve_note(compare, reference, _whole_months_before(rows, month)), stretch=True):
         _curve(rows, month, compare, present, day_no, days, open_month, sum(goals.values()), pace)
     with right, ui.panel("categories", "Categories", usd(spent), stretch=True):
         _categories(cube, bar, rows, this, goals, month, compare, reference, day_no, days, open_month)
@@ -111,8 +111,9 @@ def compare_name(month: date, compare: str | None) -> str:
             settings.LAST_YEAR: f"{add_months(month, -12):%b %Y}"}.get(compare or "", "")
 
 
-def _curve_note(compare, reference) -> str:
-    return "average month" if compare in (None, settings.AVERAGE_MONTH) else f"{reference}, average month"
+def _curve_note(compare, reference, whole_before) -> str:
+    drawn = [] if compare in (None, settings.AVERAGE_MONTH) else [reference]
+    return ", ".join([*drawn, "average month"] if whole_before else drawn)
 
 
 def _figures(rows, this, spent, income, goals, month, compare, reference, day_no, days, sched, n_review, to_review):
@@ -204,13 +205,13 @@ def _categories(cube, bar, rows, this, goals, month, compare, reference, day_no,
             "change": ui.cell(signed(change), tone=tone or "muted", s=change),
             "goal": {"p": share or 0, "day": today, "t": "bad" if ahead and share and share > 0 else "", "s": share or 0,
                      "tip": f"{usd(value)} of {usd(goal)}"} if goal else None,
-            "share": ui.cell(pct(share), tone="bad" if ahead else "", bold=name is None, s=share or 0) if goal else ui.cell("no goal", tone="muted", s=-1),
+            "share": ui.cell(pct(share), tone="bad" if ahead else "", bold=name is None, s=share or 0) if goal else ui.cell("none", tone="muted", s=-1),
             "spark": {"l": [round(max(0.0, float(v)), 2) for v in history], "open": True, "s": float(history.sum())},
         }
 
     first = date(month.year, month.month, 1)
     was_title = "" if not reference else f"{reference[:3] if compare == settings.LAST_MONTH else reference.capitalize()}" + (f" 1\u2013{day_no}" if open_month else "")
-    columns = [ui.col("name", "Category", None, min=118), ui.col("now", f"{month:%B}", 62, "r")]
+    columns = [ui.col("name", "Category", None, min=118), ui.col("now", f"{month:%B}" if len(f"{month:%B}") <= 6 else f"{month:%b}", 62, "r")]
     if reference:
         columns += [ui.col("was", was_title, 78, "r"), ui.col("bar", "", 88, kind="delta", sort=False), ui.col("change", "Change", 58, "r")]
     if goals:

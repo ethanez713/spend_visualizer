@@ -153,9 +153,9 @@ class Bar:
         return chosen
 
     def one(self, label: str, key: str, options: dict, default, *, tip: str = "") -> object:
-        """A dropdown holding one choice, kept while the session lasts."""
-        held = st.session_state.get(key, default)
-        held = held if held in options else default
+        """A dropdown holding one choice, kept while the session lasts. ``default`` may be
+        a choice this page cannot offer just now."""
+        held = next((c for c in (st.session_state.get(key, default), default) if c in options), next(iter(options)))
         with self.drop(key, label, options[held]):
             return st.radio(label, list(options), index=list(options).index(held), format_func=options.get, key=key,
                             persist_state="session", on_change=self.close, args=(key,), help=tip or None)
