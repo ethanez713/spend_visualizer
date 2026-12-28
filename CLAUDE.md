@@ -154,8 +154,8 @@ review, follow the project-local `audit-transactions` skill
   (`<data_root>/sheet_sync/base.jsonl`): only one side moved → copy it across; both
   moved differently → report in `conflicts.jsonl`, touch neither. **Never pick a winner**:
   a deleted Sheet's edits still count and still conflict, and a Sheet that loses most of its
-  rows at once is held as one conflict. The household settles them on the analyzer's Data
-  issues page (`sheet_conflicts.py`). Only household
+  rows at once is held as one conflict. The household settles them on the analyzer's Conflicts
+  page (`sheet_conflicts.py`). Only household
   decisions count as the app's side — a rule change or re-audit never rewrites a
   Sheet; the 2e three-way report (master workbook, plaid Sheets, app) surfaces those.
   It never generalizes an edit into a merchant or phrase rule. Converter halves:

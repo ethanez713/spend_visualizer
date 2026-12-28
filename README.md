@@ -10,18 +10,18 @@ your machine.
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/img/overview.png" alt="Overview"><br><b>Overview.</b> Spending, income, net and savings rate, this month's pace against last, and the categories that moved most.</td>
-    <td width="50%" valign="top"><img src="docs/img/drilldown.png" alt="Spending"><br><b>Spending.</b> By necessity, category, subcategory or merchant, with a wheel that zooms on click and filters the transactions below it.</td>
+    <td width="50%" valign="top"><img src="docs/img/month.png" alt="Month"><br><b>Month.</b> This month by day against last month and the average, each category against its budget, the largest charges and the bills still to come.</td>
+    <td width="50%" valign="top"><img src="docs/img/spending.png" alt="Spending"><br><b>Spending.</b> Any grouping by month, as a table, treemap or wheel. Pressing a row narrows the charges below it.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/img/budget.png" alt="Budget"><br><b>Budget.</b> Each category against its monthly goal, as a year-to-date and trailing three-month average.</td>
-    <td width="50%" valign="top"><img src="docs/img/merchants.png" alt="Merchants"><br><b>Merchants.</b> The largest merchants, one merchant's history, and recurring charges with their next expected date.</td>
+    <td width="50%" valign="top"><img src="docs/img/budget.png" alt="Budget"><br><b>Budget.</b> Each category against its monthly goal: this month so far, the three-month average and the year.</td>
+    <td width="50%" valign="top"><img src="docs/img/review.png" alt="Review"><br><b>Review.</b> New charges shop by shop, signed off from the keyboard. A fix can become a rule for that shop.</td>
   </tr>
 </table>
 
 Every figure is synthetic: invented people, banks and merchants from
-[`gen_demo_data.py`](spend_analyzer/tools/gen_demo_data.py). More views (cash flow, the
-review queue, rules, pipeline checks) are in [`docs/img/`](docs/img).
+[`gen_demo_data.py`](spend_analyzer/tools/gen_demo_data.py). More views (merchants, cash
+flow, rules, settings, the dark theme) are in [`docs/img/`](docs/img).
 
 ## Try it with demo data
 

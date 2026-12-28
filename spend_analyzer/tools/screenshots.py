@@ -22,14 +22,13 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
 
 from tests.e2e import _browser, _server
 from tools.gen_demo_data import generate
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = REPO / "docs" / "img"
-WIDTH = 1440
+WIDTH, HEIGHT = 1440, 900
 # Same seed and span as tools.gen_demo_data's defaults, passed explicitly so a
 # rerun cannot drift if those defaults change.
 SEED = 7
@@ -39,140 +38,29 @@ _MERCHANT = "Green Valley Market"
 # Chromium's extra libs live next to the Playwright browsers (see tests/e2e/conftest.py).
 _EXTRA_LIBS = Path.home() / ".cache/ms-playwright/extra-libs/extracted/usr/lib/x86_64-linux-gnu"
 
-# wait_idle's rerun-start budget returns before a chart paints — the same race
-# click_sector avoids by waiting on the breadcrumb trail. Wait until this view's
-# own markers and a drawn Plotly series are in the DOM.
 _READY_JS = """
 (spec) => {
   const app = document.querySelector('.stApp');
   if (!app || app.getAttribute('data-test-script-state') === 'running') return false;
-  const fail = (why) => { window.__shot = why; return false; };
-  if (document.querySelector('[data-testid="stSpinner"]')) return fail('spinner');
-  if (document.querySelector('[data-testid="stException"]')) return fail('exception');
-
-  const slug = spec.view === 'Overview' ? '' : spec.view.toLowerCase().replace(/ /g, '-');
-  const opened = location.pathname.split('/').pop();
-  if (opened !== slug) return fail('view:' + opened);
-
-  // innerText applies CSS text-transform, so metric labels arrive uppercase.
-  const text = (document.body.innerText || '').toLowerCase();
-  for (const needle of spec.text) {
-    if (!text.includes(String(needle).toLowerCase())) return fail('text:' + needle);
-  }
-
-  const charts = Array.from(document.querySelectorAll('[data-testid="stPlotlyChart"]'));
-  if (charts.length < spec.charts) return fail('charts:' + charts.length);
-  for (const chart of charts) {
-    const box = chart.getBoundingClientRect();
-    const svg = chart.querySelector('svg');
-    const series = chart.querySelector(
-      '.scatterlayer path, .barlayer path, .pielayer path, .js-line');
-    if (!svg || box.width < 240 || box.height < 80 || !series) {
-      return fail('chart-paint:' + Math.round(box.width) + 'x' + Math.round(box.height));
-    }
-  }
-
-  const frames = Array.from(document.querySelectorAll(
-      '[data-testid="stDataFrame"], [data-testid="stDataEditor"]'));
-  const painted = frames.filter(frame => {
-    const box = frame.getBoundingClientRect();
-    const canvas = frame.querySelector('canvas');
-    return box.width > 80 && box.height > 40 && canvas
-      && canvas.width > 0 && canvas.height > 0;
+  if (location.pathname.slice(1) !== spec.path || document.fonts.status !== 'loaded') return false;
+  return spec.shows.every(key => {
+    const part = document.querySelector(`.st-key-${key}`);
+    const drawn = part && [...part.querySelectorAll('*')].find(e => e.shadowRoot)?.shadowRoot;
+    return !!drawn?.querySelector('tbody tr, svg, .figure');
   });
-  if (painted.length < spec.frames) {
-    return fail('frames:' + painted.length + '/' + frames.length);
-  }
-
-  // The drilldown hierarchy is drawn by streamlit-plotly-events inside a
-  // same-origin component iframe, out of reach of the stPlotlyChart check above.
-  if (spec.iframe_chart) {
-    const drawn = Array.from(document.querySelectorAll('iframe')).some(frame => {
-      try {
-        return !!frame.contentDocument.querySelector('.sunburstlayer path, .treemaplayer path');
-      } catch (e) { return false; }
-    });
-    if (!drawn) return fail('iframe-chart');
-  }
-  window.__shot = 'ok';
-  return true;
-}
-"""
-
-_HEIGHT_JS = """
-() => {
-  const main = document.querySelector('[data-testid="stMain"]');
-  const side = document.querySelector('[data-testid="stSidebar"]');
-  const mainH = main ? main.scrollHeight : 0;
-  const sideH = side ? side.scrollHeight : 0;
-  return Math.ceil(Math.max(mainH, sideH, 900));
 }
 """
 
 _VIEWS: list[dict[str, Any]] = [
-    {
-        "view": "Overview",
-        "file": "overview.png",
-        "text": ["Spending pace", "Largest purchases", "Savings rate"],
-        "charts": 1,
-        "frames": 2,
-    },
-    {
-        "view": "Spending",
-        "file": "drilldown.png",
-        "text": ["Spend by", "Wheel"],
-        "charts": 0,
-        "frames": 1,
-        "iframe_chart": True,
-        "clip": (0, 1520),
-    },
-    {
-        "view": "Budget",
-        "file": "budget.png",
-        "text": ["Budget vs actual", "Trends"],
-        "charts": 1,
-        "frames": 2,
-    },
-    {
-        "view": "Merchants",
-        "file": "merchants.png",
-        "text": ["Top merchants", "Recurring and subscriptions"],
-        "charts": 0,
-        "frames": 1,
-        "merchant": _MERCHANT,
-    },
-    {
-        "view": "Cash flow",
-        "file": "cashflow.png",
-        "text": ["Total income", "Net savings"],
-        "charts": 1,
-        "frames": 1,
-        "clip": (0, 1100),
-    },
-    {
-        "view": "Review",
-        "file": "review.png",
-        "text": ["sign off"],
-        "charts": 0,
-        "frames": 2,
-        "clip": (0, 1100),
-    },
-    {
-        "view": "Rules",
-        "file": "rules.png",
-        "text": ["Transformer pattern rules"],
-        "charts": 0,
-        "frames": 1,
-        "clip": (0, 1000),
-    },
-    {
-        "view": "Checks",
-        "file": "checks.png",
-        "text": ["Pipeline health", "Totals tie-out"],
-        "charts": 0,
-        "frames": 1,
-        "clip": (0, 1000),
-    },
+    {"path": "", "file": "month.png", "shows": ["month_categories", "month_curve"]},
+    {"path": "", "file": "month-dark.png", "shows": ["month_categories", "month_curve"], "dark": True},
+    {"path": "spending", "file": "spending.png", "shows": ["spend_grid_tier1", "spend_list"]},
+    {"path": "budget", "file": "budget.png", "shows": ["budget_pick", "budget_stack"]},
+    {"path": "merchants", "file": "merchants.png", "shows": ["merchant_pick", "merchant_months"], "press": _MERCHANT},
+    {"path": "cash-flow", "file": "cashflow.png", "shows": ["cash_pick", "cash_chart"]},
+    {"path": "review", "file": "review.png", "shows": ["so_shop_pick"]},
+    {"path": "rules", "file": "rules.png", "shows": ["rules_table"]},
+    {"path": "settings", "file": "settings.png", "shows": ["set_rule_rows"]},
 ]
 
 
@@ -279,75 +167,21 @@ def _discard(path: Path | None) -> None:
 
 
 def _wait_rendered(page, spec: dict) -> None:
-    try:
-        page.wait_for_function(_READY_JS, arg=spec, timeout=45000)
-    except Exception:
-        _dump(page)
-        raise
+    page.wait_for_function(_READY_JS, arg=spec, timeout=45000)
     _browser.assert_no_exception(page)
 
 
-def _dump(page) -> None:
-    try:
-        info = page.evaluate("""() => ({
-          why: window.__shot || '',
-          fonts: document.fonts ? document.fonts.status : '',
-          state: document.querySelector('.stApp')?.getAttribute('data-test-script-state') || '',
-          opened: location.pathname,
-          charts: document.querySelectorAll('[data-testid="stPlotlyChart"]').length,
-          frames: document.querySelectorAll('[data-testid="stDataFrame"]').length,
-          exc: (document.querySelector('[data-testid="stException"]')?.innerText || '').slice(0, 600),
-          text: (document.body.innerText || '').slice(0, 900),
-        })""")
-    except Exception as exc:
-        print(f"page dump failed: {exc}", file=sys.stderr)
-        return
-    print(info, file=sys.stderr)
-
-
-def _fit(page) -> None:
-    """Match the viewport to the rendered page so the shot is not clipped."""
-    # scrollHeight never reports less than the viewport, so measure from the
-    # floor or a tall view would pad every shorter one shot after it.
-    page.set_viewport_size({"width": WIDTH, "height": 900})
-    height = int(page.evaluate(_HEIGHT_JS))
-    height = max(900, min(height, 3600))
-    if page.viewport_size and page.viewport_size.get("height") == height:
-        return
-    page.set_viewport_size({"width": WIDTH, "height": height})
-
-
-def _pick_merchant(page, name: str) -> None:
-    page.locator('[data-testid="stMain"]').get_by_role("combobox").first.click()
-    page.get_by_role("option", name=name, exact=True).click()
-
-
 def _shoot(page, base_url: str, spec: dict, dest: Path) -> None:
-    _browser.open_app(page, f"{base_url}/?{urlencode({'view': spec['view']})}")
+    page.emulate_media(color_scheme="dark" if spec.get("dark") else "light")
+    _browser.open_app(page, f"{base_url}/{spec['path']}")
     _wait_rendered(page, spec)
-    if spec.get("merchant"):
-        _pick_merchant(page, spec["merchant"])
-        detail = dict(spec)
-        detail["text"] = [f"{spec['merchant']} —", "tick Flag", "Recurring and subscriptions"]
-        detail["charts"] = 1
-        detail["frames"] = 2
-        _wait_rendered(page, detail)
-        spec = detail
-    _fit(page)
-    _wait_rendered(page, spec)
-    # Drop the focus ring left on the merchant search, and don't shoot while a
-    # webfont is still swapping in.
-    page.evaluate("""() => {
-      if (document.activeElement) document.activeElement.blur();
-      const fonts = document.fonts ? document.fonts.ready : Promise.resolve();
-      const cap = new Promise(resolve => setTimeout(resolve, 4000));
-      return Promise.race([fonts, cap]);
-    }""")
-    clip = None
-    if spec.get("clip"):
-        top, bottom = spec["clip"]
-        clip = {"x": 0, "y": top, "width": WIDTH, "height": bottom - top}
-    page.screenshot(path=str(dest), animations="disabled", caret="hide", clip=clip)
+    if spec.get("press"):
+        page.get_by_role("cell", name=spec["press"], exact=True).first.click()
+        _browser.wait_idle(page)
+        _wait_rendered(page, spec)
+    page.mouse.move(0, 0)
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(dest), animations="disabled", caret="hide")
 
 
 def _png_size(path: Path) -> tuple[int, int]:
@@ -370,8 +204,7 @@ def _capture(url: str, out: Path) -> list[tuple[Path, int, int]]:
         except Exception as exc:
             raise SystemExit(f"could not launch Chromium ({exc})") from exc
         context = browser.new_context(
-            viewport={"width": WIDTH, "height": 1200},
-            color_scheme="light",
+            viewport={"width": WIDTH, "height": HEIGHT},
             device_scale_factor=1,
             locale="en-US",
         )

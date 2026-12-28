@@ -28,7 +28,7 @@ it never edits records — category fixes append INTENTS to the transformer's lo
   kinds of budget edit, and `budget_adjust` rows (budget-only entries with no bank
   transaction), are intents in the SAME log the transformer replays; the transformer
   ignores them, so a budget edit never changes a Plaid category. Adjustments are
-  applied in the Budget tab only, never to the cube. The Budget tab's `budget_amount`
+  applied in the Budget page only, never to the cube. The Budget page's `budget_amount`
   is the signed amount of any row that has a `budget_cat`, whatever its flow, which is
   how an edit counts a transfer. `tools/export_budget_rows.py --out PATH` writes that
   frame's settled rows (a budget category after household edits; pending and excluded
@@ -37,10 +37,11 @@ it never edits records — category fixes append INTENTS to the transformer's lo
 - Budget offsets apply under either actuals source: the converter ledger has no source
   rows (it drops transfers), so it borrows them from the archive. Toggled off, the
   source rows are left out of both.
-- The Data issues page settles Sheet conflicts: the choice is an ordinary budget edit plus a
-  line in `<data root>/sheet_sync/settled.jsonl`, in that order, so an interrupted save
-  raises the conflict again instead of losing it. That file and `logs/data_issues.json` are
-  the only things the UI writes outside the intent log and its own data folder.
+- The Conflicts page (`views/data_issues_view.py`, url `data-issues`) settles Sheet
+  conflicts: the choice is an ordinary budget edit plus a line in
+  `<data root>/sheet_sync/settled.jsonl`, in that order, so an interrupted save raises
+  the conflict again instead of losing it. That file and `logs/data_issues.json` are the only
+  things the UI writes outside the intent log and its own data folder.
 - Merchant merges are `merchant_alias` intents in the same log (`merchant_merge.py`), applied in
   `enrich` before recurrence detection. They only group rows; raw records and category overrides
   never change.
@@ -52,24 +53,32 @@ it never edits records — category fixes append INTENTS to the transformer's lo
   (payment apps) — never card payments or own-account transfers, which would double
   count. Fixes made there are transaction budget edits; a merchant-wide rule is written
   only when the user accepts the offer.
-- The Rules tab and provenance explainers are read-only over the transformer's rule
+- The Rules page and provenance explainers are read-only over the transformer's rule
   tables, its merchant memory, and the optional converter's Sheet mapping (loaded
   fail-soft via `$SPEND_VISUALIZER_CONVERTER` / `<data_root>/converter_root`).
   A rule the user writes in the UI is a description-scope intent in the manual-edit
   log, never an edit to those tables; its form shows the rows it would cover before
   it saves, because a phrase one token short sweeps in other payees.
-- UI: `theme.py` is the only place tokens are mapped, and views
-  take colours and chart styling from it as `theme.<TOKEN>`, which resolves against
-  the viewer's active theme (light or dark) — never a hex, never a theme
-  branch. Sentence case, no emoji, Markdown money via
-  `viz.money_md` (two bare `$` in one caption render as LaTeX).
+- UI: `theme.py` holds every colour, once per theme. Views, scripts and stylesheets name a
+  token as `var(--token)`: never a hex, never a theme branch. Text tokens hold 4.5:1 on
+  every surface in both themes.
+- Tables, charts and the figure strip come only from `ui/` (`ui.table`, `ui.chart`,
+  `ui.figures`), so a row, a bar or a figure looks and behaves the same on every page. They
+  are `st.components.v2` parts with local scripts: no charting library, no CDN. State,
+  filters and undo live in Python; a part only reports what was pressed.
+- Headings are Piazzolla SemiBold, everything else Geist. A label is a noun or a number and a
+  button is a verb: no headline sentence that restates the figures. Sentence case, no emoji.
+  A state is told in words as well as colour. Bank text passes through `viz.md_text` before
+  any Markdown, and Markdown money through `viz.money_md` (two bare `$` render as LaTeX).
+- Pages must hold from a 390px phone to 1920px and at 130% text; `tests/e2e/test_layout.py`
+  covers the widths.
 - Only the open page renders (`st.navigation`), so a UI test opens the page it asserts on
-  (`tests/ui/_harness.go`). Don't move views into `st.tabs`: the
-  hierarchy chart drops its labels when mounted inside a hidden tab panel.
-- The Budget tab merges imported sheet history (`legacy.py`; files written by
+  (`tests/ui/_harness.go`) and presses parts through `send`; the parts draw nothing under
+  `AppTest`, so what they draw is checked in `tests/e2e`.
+- The Budget page merges imported sheet history (`legacy.py`; files written by
   `finance_pipeline/tools/import_sheet_history.py`) for dates before the archive's first
   transaction. Those rows carry no facets, so only the date and person filters apply to
-  them, and only the Budget tab reaches back that far: widening the sidebar range would
+  them, and only the Budget page reaches back that far: widening the Period filter would
   make every other view average over empty months.
 - Tie-out invariant: every grouping must sum to the grand total (no double count);
   `tests/test_cube.py` checks it on the real archive.

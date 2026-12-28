@@ -7,7 +7,8 @@ It reads the archive read-only and never calls Plaid.
 Every transaction has exactly one value in any grouping (necessity, category, subcategory,
 merchant, month, person), so every view sums to the same total. `tests/test_cube.py` checks it.
 
-**Stack:** Python, Streamlit, DuckDB, pandas, Plotly.
+**Stack:** Python, Streamlit, DuckDB, pandas. Tables and charts are small local
+scripts in `ui/`, with no charting library.
 
 ## Architecture
 
@@ -32,7 +33,8 @@ schedules. The one coupling is deliberate: category edits go through the transfo
 | `sheet_merge/` | Three-way merge between uploaded Google Sheets and budget edits |
 | `periods.py`, `insights.py`, `recurring.py` | Period arithmetic, comparisons, next expected charge |
 | `rules_bridge.py` | Read-only view of the transformer's rule tables |
-| `views/`, `app.py`, `theme.py`, `viz.py` | Pages, shell, design tokens, formatting |
+| `views/`, `app.py` | Pages and shell |
+| `ui/`, `theme.py`, `viz.py` | The shared table, charts, figure strip and dialogs, the design tokens, formatting |
 | `config/` | Project config. Personal config (`accounts.yaml`, `budget.yaml`) lives under the data root |
 | `tools/` | Account stubs, demo data, screenshots, Sheet sync, budget export |
 
@@ -87,41 +89,41 @@ filters apply to it. A missing CSV warns and falls back to the budget model.
 This opens the archive as it stands. `../finance_pipeline/run.py` fetches and categorizes
 first, then opens it.
 
-Analyze: **Overview** (the period at a glance, this month's spending pace against a
-reference month, biggest category changes) · **Spending** (spend table, click-to-zoom
-hierarchy and search all narrowing one transaction list) ·
-**Budget** (budget vs actual) · **Merchants** (top merchants, recurring
-charges with cadence and next expected date) · **Cash flow** (income vs spending by
-month, quarter or year, and a flow diagram of where income went). Maintain: **Review** (sign off new transactions one budget category at a time, fixing outliers in place; fixes become merchant rules on request) · **Suggestions** (accept, keep or re-pick each pending category suggestion) · **Overrides**
-(manual overrides + the triage-note queue) · **Rules** (read-only browser over every rule table
-that can decide a category) · **Data issues** (settle where a Sheet and the app disagree, and see what the last runs could not read or carry over) · **Checks** (taxonomy coverage and the double-count tie-out).
+| Page | Holds |
+|---|---|
+| **Month** | One month: spending by day against a reference month, categories against budget, largest charges, bills still to come |
+| **Spending** | Any grouping by month, treemap or wheel, and the charges behind whatever is picked |
+| **Budget** | Categories against their goals, by month and year, projects, adjustments |
+| **Merchants** | One merchant's history, merging duplicate names, repeating charges with their next date |
+| **Cash flow** | Income against spending by month, quarter or year, and where the income went |
+| **Review** | Sign off charges by shop or by budget line; a fix can become a rule |
+| **Suggestions** | Accept, keep or re-pick each pending category suggestion |
+| **Conflicts** | Settle where a Sheet and the app disagree, and see what the last runs could not read or carry over |
+| **Overrides** | Every edit made in the app, with how many charges it covers and a way to revoke it; triage notes |
+| **Rules** | Every rule table that can decide a category, read-only; writing a phrase rule |
+| **Checks** | Taxonomy coverage and the double-count tie-out |
+| **Settings** | Theme, opening page and period, goals, accounts, what is left out of totals |
+
 Each page has its own URL.
 
-### Category provenance — "why is this row this category?"
+### Why a charge has its category
 
-Every transaction table carries a **Why** column: rule · LLM · review · manual
-override · blank = Plaid's own category, with the rule name / intent id alongside
-(and a marker for a suggestion pending human review). The fix expander
-opens with the full decision chain — Plaid's original → who changed it → final —
-including the matched rule's definition inline. The **Rules** tab renders the
-transformer's pattern tables (built-in + personal overlay) and merchant memory with
-live match/applied/flag counts and a per-rule row inspector, plus the optional
-converter's Sheet-only PFC → budget mapping in a clearly-separate section. All
-read-only: rule authoring stays a code edit in the owning project.
+**Reasons** above a transaction table adds who decided each category (a rule, the LLM, a
+review, an override, or the bank) and marks suggestions that wait for a review. **Fix** on a
+row opens with the whole chain, from the bank's original to the final category, and the rule
+that matched. The Rules page is read-only over the transformer's tables; changing those is a
+code edit in the owning project.
 
-### Override category — manual edits that stick
+### Fixing a category
 
-Tick **Flag** on a row of any transaction table, or open a merchant detail
-(Merchants) → **Override category**: pick the correct category from the transformer's vendored taxonomy, scoped to
-*just this transaction*, *every transaction from this merchant* (merged ones included) or
-*every transaction whose description contains a phrase*. This app **never edits
-records** — the edit is appended as an **intent** to the transformer's append-only log
+**Fix** on any charge sets its category for *this charge*, *every charge from this merchant*
+(merged names included) or *every charge whose description contains a phrase*, or sets only
+its budget line. The app **never edits records**: a fix is appended as an **intent** to the
+transformer's append-only log
 (`<data root>/plaid_category_transformer/data/manual_edits.jsonl`), which its pipeline
-replays on every categorize run. The app replays the same log itself, so an edit shows at
-once, survives full re-audits, and a merchant-scope edit covers future transactions too. All overrides are listed (with how
-many rows each currently covers, and revocation) in the **Overrides** tab. The
-report-only **Note for triage** path remains for merchant-name / tier-grouping
-fixes — it never changes records.
+replays on every categorize run. The app replays the same log, so a fix shows at once,
+survives full re-audits, and a merchant fix covers future charges. **Note for triage**
+records a wrong merchant name or grouping for someone to fix in the code, and changes nothing.
 
 ## Tests
 
@@ -139,8 +141,8 @@ SPEND_VISUALIZER_DATA=/tmp/spend-demo ./venv/bin/python -m pytest -q
 
 - `tests/ui/` drives the real `app.py` through Streamlit's `AppTest`: filters, drill-down,
   every edit form, and the exact intents written.
-- `tests/e2e/` uses Playwright for what `AppTest` cannot click: the charts and the table
-  grids. Setup: `./venv/bin/playwright install --with-deps chromium`.
+- `tests/e2e/` uses Playwright for what `AppTest` cannot click: the charts, the tables,
+  the keyboard and the layout. Setup: `./venv/bin/playwright install --with-deps chromium`.
 
 Both redirect every write to a temp dir, and a fixture hashes the archive and the intent
 log around each test and fails if either changed.
@@ -149,7 +151,7 @@ log around each test and fails if either changed.
 
 - The server binds to loopback, makes no network call, and has Streamlit telemetry off.
   Fonts are served from `static/`. Merchant logos come from the address Plaid supplies, so
-  they load only while "Show logos" is on.
+  they load only while "Logos" on the Merchants page is on.
 - Bank text (payees, notes) is escaped before it reaches Markdown, and CSV exports are
   escaped against formula injection.
 - Files the app writes are `0600`.

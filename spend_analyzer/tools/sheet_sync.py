@@ -4,7 +4,7 @@
 Reads ``sheet_edits/`` (the mined ``edits.jsonl`` and the CSV snapshots beside it),
 ``sheet_exports/manifest.jsonl`` and ``sheet_sync/base.jsonl`` under the data root, merges
 them by the rules in ``sheet_merge``, and writes intents, ``sheet_sync/outbox.jsonl`` and
-``sheet_sync/conflicts.jsonl``, which the analyzer's Data issues page settles
+``sheet_sync/conflicts.jsonl``, which the analyzer's Conflicts page settles
 (``sheet_conflicts``). No network and no model calls. A file that is damaged, or missing
 although it once existed, stops the sync before it writes anything.
 
@@ -228,11 +228,11 @@ def execute(root: Path, *, dry_run: bool = False, accept_backfill: bool = False)
     _report_gaps(root, edits)
     if result.conflicts:
         data_issues.report(f"{plural(len(result.conflicts), 'conflict')} between the Sheets and the "
-                           "app to settle, on the analyzer's Data issues page. Nothing was "
+                           "app to settle, on the analyzer's Conflicts page. Nothing was "
                            "changed on either side.", on_page=True)
     if result.problems:
         data_issues.report(f"{plural(len(result.problems), 'Sheet edit')} could not be carried over; "
-                           "the analyzer's Data issues page says why.", on_page=True)
+                           "the analyzer's Conflicts page says why.", on_page=True)
     return result
 
 

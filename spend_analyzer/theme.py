@@ -17,7 +17,7 @@ FONT_BODY = '"Geist", "Segoe UI", "Helvetica Neue", Arial, sans-serif'
 
 LIGHT = {
     "page": "#FFFFFF", "raised": "#FFFFFF", "ground": "#F3F4F6", "track": "#ECEDF1", "border": "#E3E4E8",
-    "ink": "#17181C", "ink-2": "#43464F", "muted": "#5F636E", "faint": "#6E727D", "mark": "#C4C7CF",
+    "ink": "#17181C", "ink-2": "#43464F", "muted": "#5F636E", "faint": "#696D78", "mark": "#C4C7CF",
     "accent": "#2540C4", "accent-wash": "#E4E8FB", "on-accent": "#FFFFFF", "accent-rgb": "37 64 196",
     "good": "#1D6E48", "bad": "#B8371B", "over-wash": "#FBE6E0",
     "picked": "#17181C", "on-picked": "#FFFFFF", "shadow": "0 6px 24px rgb(23 24 28 / .14)",
