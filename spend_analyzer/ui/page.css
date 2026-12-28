@@ -161,6 +161,9 @@ input::placeholder, textarea::placeholder { color: var(--faint) !important; -web
 
 .facts { padding: 0 !important; margin: 0 !important; } .facts dt, .facts dd { margin: 0 !important; padding: 0 !important; font-weight: 400; }
 .st-key-reload button > div, .st-key-so_undo_last button > div { margin-left: 6px; }
+[data-testid="stException"] { margin: 12px; }
+[data-testid="stMain"] [data-testid="stSpinner"] { padding: 14px 18px; }
+[data-testid="stTooltipContent"] { box-shadow: 0 0 0 1px var(--border); border-radius: 6px; }
 [data-testid="stToastContainer"] { inset: auto 18px 18px auto !important; }
 [data-testid="stLayoutWrapper"]:has(> .st-key-drawer), .st-key-drawer { display: none; }
 [data-testid="stSidebar"] .st-key-reload button { gap: 0; }
