@@ -7,6 +7,7 @@ enriched DataFrame.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Optional
 
 import duckdb
@@ -57,8 +58,13 @@ class Cube:
     def __init__(self, df: pd.DataFrame):
         self.df = df.copy()
         self.has_hidden = "hidden" in self.df.columns
-        self.con = duckdb.connect(database=":memory:")
-        self.con.register("txns", self.df)
+        self._distinct: dict[str, list] = {}
+
+    @cached_property
+    def con(self) -> duckdb.DuckDBPyConnection:
+        con = duckdb.connect(database=":memory:")
+        con.register("txns", self.df)
+        return con
 
     def _where(self, spec: GroupingSpec) -> tuple[str, list]:
         clauses, params = [], []
@@ -129,8 +135,9 @@ class Cube:
         return self.con.execute(f"SELECT * FROM txns{where}", params).df()
 
     def distinct(self, column: str) -> list:
-        vals = self.con.execute(
-            f'SELECT DISTINCT "{column}" FROM txns WHERE "{column}" IS NOT NULL '
-            f'ORDER BY "{column}"'
-        ).df()[column].tolist()
-        return vals
+        if column not in self._distinct:
+            self._distinct[column] = self.con.execute(
+                f'SELECT DISTINCT "{column}" FROM txns WHERE "{column}" IS NOT NULL '
+                f'ORDER BY "{column}"'
+            ).df()[column].tolist()
+        return list(self._distinct[column])

@@ -68,20 +68,51 @@ def build_cube(
 ) -> BuildResult:
     app = app or load_app_config()
     taxonomy = load_taxonomy(taxonomy_path)
-    accounts = load_accounts(accounts_path)
+    rows, raws, counts = _enriched(app, taxonomy, taxonomy_path, accounts_path, mirror_csv, edits_path)
+    overrides = budget_edits.overrides_for(raws, edits_path)
+    df = annotate(rows, budget_model or load_budget_model(), overrides)
+    qc = _qc(df, taxonomy, dict(counts))
+    return BuildResult(cube=Cube(df), df=df, qc=qc)
 
+
+_last_enriched: tuple | None = None
+
+
+def _enriched(app, taxonomy, taxonomy_path, accounts_path, mirror_csv, edits_path) -> tuple[pd.DataFrame, list[dict], dict]:
+    """Every row before the budget layer, its raw record, and the ingest counts. The last
+    result is kept, because a budget edit or a sign-off leaves all of it as it was and
+    reading the archive is most of the time a save takes. Callers must not write to it."""
+    global _last_enriched
+    key = (tuple(_stat(p) for p in [*app.resolved_archive_paths, taxonomy_path, accounts_path, mirror_csv]),
+           manual_edits.status(), manual_edits.record_changes(edits_path))
+    held = _last_enriched
+    if held is not None and held[0] == key:
+        return held[1]
+    accounts = load_accounts(accounts_path)
     res = ingest(app.resolved_archive_paths,
                  overlay=lambda records: manual_edits.overlay(records, edits_path),
                  live_ids=load_live_ids(mirror_csv))
     raws = [t.raw for t in res.transactions if t.raw]
-    overrides = budget_edits.overrides_for(raws, edits_path)
     if manual_edits.status() is None:
         manual = manual_edits.intent_module()
         aliases = merchant_merge.resolve(
             manual.load_intents(edits_path or manual_edits.edits_path()))
     else:
         aliases = {}
-    df = annotate(enrich(res.transactions, taxonomy, accounts, aliases),
-                  budget_model or load_budget_model(), overrides)
-    qc = _qc(df, taxonomy, res.qc)
-    return BuildResult(cube=Cube(df), df=df, qc=qc)
+    made = enrich(res.transactions, taxonomy, accounts, aliases), raws, res.qc
+    _last_enriched = key, made
+    return made
+
+
+def forget() -> None:
+    """Make the next build read the archive again."""
+    global _last_enriched
+    _last_enriched = None
+
+
+def _stat(path: str | Path) -> tuple:
+    try:
+        s = Path(path).stat()
+        return str(path), s.st_mtime_ns, s.st_size
+    except OSError:
+        return str(path), 0, 0

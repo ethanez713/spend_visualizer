@@ -8,6 +8,7 @@ from __future__ import annotations
 import fnmatch
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -21,6 +22,11 @@ _PRIMARY_TIER0 = {
     "TRANSFER_IN": "Transfer",
     "TRANSFER_OUT": "Transfer",
 }
+
+
+@lru_cache(maxsize=None)
+def _matches_any(detailed: str, patterns: tuple[str, ...]) -> bool:
+    return any(fnmatch.fnmatchcase(detailed, pattern) for pattern in patterns)
 
 
 @dataclass
@@ -43,7 +49,7 @@ class Taxonomy:
     def is_excluded(self, detailed: Optional[str]) -> bool:
         if not detailed:
             return False
-        return any(fnmatch.fnmatchcase(detailed, pat) for pat in self.exclude_detailed)
+        return _matches_any(detailed, tuple(self.exclude_detailed))
 
     def _merchant_override(
         self, merchant_name: Optional[str], merchant_entity_id: Optional[str]

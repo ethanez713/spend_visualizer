@@ -82,3 +82,39 @@ def test_given_the_collector_mirror_changes_when_signed_then_the_cube_cache_bust
     mirror.write_text("transaction_id\na\nb\n")
 
     assert app._config_signature(cfg) != before
+
+
+def test_given_a_budget_edit_when_rebuilt_then_the_archive_is_not_read_again_but_a_category_edit_reads_it(
+        monkeypatch, tmp_path):
+    import json
+
+    import data
+    import manual_edits
+    from config_io import AppConfig
+
+    record = {"transaction_id": "t1", "account_id": "a", "amount": 12.0, "date": "2026-01-05", "name": "SHOP", "merchant_name": "Shop",
+              "personal_finance_category": {"primary": "FOOD_AND_DRINK", "detailed": "FOOD_AND_DRINK_GROCERIES", "confidence_level": "HIGH"}}
+    archive, log = tmp_path / "archive.jsonl", tmp_path / "edits.jsonl"
+    archive.write_text(json.dumps(record) + "\n")
+    reads: list = []
+    read = data.ingest
+    monkeypatch.setattr(data, "ingest", lambda *a, **k: reads.append(1) or read(*a, **k))
+    data.forget()
+
+    def build():
+        return data.build_cube(AppConfig(archive_paths=[str(archive)]), accounts_path=tmp_path / "none.yaml",
+                               mirror_csv=tmp_path / "none.csv", edits_path=str(log)).df.iloc[0]
+
+    def log_intent(**intent):
+        with log.open("a") as f:
+            f.write(json.dumps({"schema": 1, "scope": "transaction", "match": {"transaction_id": "t1"}, **intent}) + "\n")
+
+    build()
+    log_intent(id="b1", action="budget_edit", set={"budget_category": "Travel"})
+    assert build()["budget_cat"] == "Travel" and len(reads) == 1
+    log_intent(id="r1", action="revoke", revokes="b1")
+    assert build()["budget_cat"] != "Travel" and len(reads) == 1
+    if manual_edits.status() is None:
+        log_intent(id="c1", action="edit", set={"primary": "TRAVEL", "detailed": "TRAVEL_LODGING"})
+        assert build()["pfc_detailed"] == "TRAVEL_LODGING" and len(reads) == 2
+    data.forget()

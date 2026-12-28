@@ -16,6 +16,7 @@ description, and the provenance columns the snapshot needs.
 from __future__ import annotations
 
 import functools
+import json
 import os
 import sys
 import uuid
@@ -209,6 +210,33 @@ def edits_sig() -> tuple:
         return ("manual_edits.jsonl", s.st_mtime, s.st_size)
     except OSError:
         return ("manual_edits.jsonl", 0.0, 0)
+
+
+def record_changes(path: str | None = None) -> tuple[str, ...]:
+    """The logged decisions that change what a loaded record or its merchant says. Budget
+    edits, adjustments and sign-offs are not among them, so a cache keyed on this outlives
+    one of those being saved."""
+    path = path or edits_path()
+    try:
+        s = os.stat(path)
+    except OSError:
+        return ()
+    return () if status() is not None else _record_changes(path, s.st_mtime, s.st_size)
+
+
+@functools.lru_cache(maxsize=4)
+def _record_changes(path: str, _mtime: float, _size: int) -> tuple[str, ...]:
+    manual = intent_module()
+    entries = manual.load_intents(path)
+    budget_only = manual.ANALYZER_ACTIONS - {"merchant_alias"}
+    ignored = {e.get("id") for e in entries if e.get("action") in budget_only}
+    return tuple(json.dumps(e, sort_keys=True) for e in entries
+                 if e.get("id") not in ignored and not (e.get("action") == "revoke" and e.get("revokes") in ignored))
+
+
+def records_sig() -> tuple:
+    """Cache key for the raw records: the archives and the decisions that change them."""
+    return archive_sig()[1:], record_changes()
 
 
 def raw_index() -> dict[str, dict]:
