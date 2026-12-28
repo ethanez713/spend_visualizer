@@ -214,5 +214,5 @@ def _where_it_went(cube: Cube, base: dict, income: float, spend: float) -> None:
                         rest["spend"].sum(), other))
     if income > spend:
         out.append(node("Saved", income - spend, "good"))
-    ui.chart("cash_flow", "flow", height=480, sources=into, uses=out, total=round(max(income, spend) + refunded, 2),
+    ui.chart("cash_flow", "flow", height=480, sources=into, uses=out, total=round(max(income, spend) + refunded, 2), pool="Income and savings" if spend > income else "Money in",
              label="Income sources on the left, what they paid for on the right")

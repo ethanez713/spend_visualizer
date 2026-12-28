@@ -22,10 +22,11 @@ function frame(w, height, box, low, high) {
   return {y, grid: grid.flat()};
 }
 
-/* Labels at the end of a line, pushed apart so that none covers another. */
-function spread(labels, gap = 15) {
+/* Labels at the end of a line, pushed apart so that none covers another or the axis. */
+function spread(labels, floor, gap = 15) {
   labels.sort((a, b) => a.y - b.y);
   for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + gap);
+  labels.toReversed().forEach((one, i) => { one.y = Math.min(one.y, floor - i * gap); });
   return labels;
 }
 
@@ -62,11 +63,11 @@ const DRAWN = {
     }
     if (data.day) parts.push(s("line", {x1: x(data.day), x2: x(data.day), y1: box.t, y2: height - box.b, class: "today"}));
     data.lines.forEach(line => parts.push(s("path", {d: path(line), class: `line ${line.kind}`})));
-    spread(labels).forEach(({x: at, y: up, line}) => parts.push(text(at, Math.max(11, up), line.label, `direct end ${line.kind}`)));
+    spread(labels, height - box.b - 6).forEach(({x: at, y: up, line}) => parts.push(text(at, Math.max(11, up), line.label, `direct end ${line.kind}`)));
     if (now && now.values.length) {
       const last = now.values.length - 1, cx = x(now.from + last), cy = y(now.values[last]);
       parts.push(s("circle", {cx, cy, r: 5, style: fill("accent")}));
-      if (!nowAtEnd) parts.push(text(cx + 9, cy + 17, now.label, "direct now"));
+      if (!nowAtEnd) parts.push(text(cx + 9, cy + 17 < height - box.b ? cy + 17 : cy - 10, now.label, "direct now"));
     }
     const step = (w - box.l - box.r) / (data.days - 1);
     const rects = Array.from({length: data.days}, (_, i) => i + 1).map(d => ({
@@ -205,7 +206,7 @@ const DRAWN = {
     };
     return [...column(data.sources, side, true), ...column(data.uses, w - side - bar, false),
       s("rect", {x: mid - bar / 2, y: 12, width: bar, height: height - 24, style: fill("ink")}),
-      text(mid, 9, `Money in ${money(total)}`, "direct ink mid")];
+      text(mid, 9, `${data.pool} ${money(total)}`, "direct ink mid")];
   },
 };
 
