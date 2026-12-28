@@ -3,7 +3,7 @@
 .stApp, .stApp p, .stApp label, .stApp li, .stApp button, .stApp input, .stApp textarea,
 [data-baseweb="popover"], [role="dialog"] { font-family: var(--font-body); }
 .stApp { color: var(--ink); font-size: 13px; }
-h1, h2, h3, .ptitle, .title, .attention h2, [role="dialog"] h2 {
+h1, h2, h3, .ptitle, .st-key-topbar .title, .attention h2, [role="dialog"] h2 {
   font-family: var(--font-heading) !important; font-weight: 600 !important; color: var(--ink); letter-spacing: 0; }
 
 header[data-testid="stHeader"] { height: 0; min-height: 0; background: transparent; }
@@ -47,7 +47,7 @@ section[data-testid="stSidebar"] > div:first-child { width: 172px !important; }
 
 /* top bar */
 .st-key-topbar { min-height: 46px; padding: 7px 18px; border-bottom: 1px solid var(--border); gap: 8px !important; row-gap: 6px !important; }
-.title { margin: 0; padding: 0; font-size: 17px !important; line-height: 22px !important; white-space: nowrap; }
+.st-key-topbar .title { margin: 0; padding: 0; font-size: 17px !important; line-height: 22px !important; white-space: nowrap; }
 .st-key-stepper { gap: 8px !important; }
 .st-key-stepper button { width: 30px; min-width: 30px; padding: 0 !important; }
 .st-key-stepper button > div { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -118,11 +118,18 @@ input::placeholder, textarea::placeholder { color: var(--faint) !important; -web
 .attention { padding: 28px 18px; } .attention h2 { margin: 0; padding: 0; font-size: 19px; line-height: 24px; } .attention p { margin: 4px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
 .attention.bad h2 { color: var(--bad); }
 
-@media (max-width: 1080px) {
+/* Columns of panels stack when a table in one would hide its last columns. Review keeps the
+   shops beside the shop for longer, because the two are used together. */
+@media (max-width: 1240px) {
   .st-key-content [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-panel_"]) { flex-wrap: wrap; }
-  .st-key-content [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-panel_"]) > [data-testid="stColumn"] { min-width: 100%; flex: 1 1 100%; }
+  .st-key-content [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-panel_"]) > [data-testid="stColumn"] { min-width: var(--share, 100%); flex: 1 1 var(--share, 100%); }
+  .st-key-page_settings { --share: 48%; } .st-key-page_review { --share: 34%; }
+  .st-key-page_review [data-testid="stColumn"]:last-child { --share: 60%; }
 }
+@media (max-width: 960px) { .st-key-page_settings, .st-key-page_review, .st-key-page_review [data-testid="stColumn"]:last-child { --share: 100%; } }
 @media (max-width: 767px) {
+  [data-testid="stExpandSidebarButton"] { position: fixed !important; left: 8px; top: 8px; z-index: 999991; }
+  [class*="st-key-ptools_"]:has(button, label) { justify-content: flex-start !important; } [data-testid="stLayoutWrapper"]:has(> [class*="st-key-ptools_"] :is(button, label)) { flex: 1 1 100%; }
   .st-key-topbar { padding-left: 48px; } .st-key-content { padding: 0 10px; }
   [data-testid="stLayoutWrapper"]:has(> [class*="st-key-find_"]) { max-width: none; }
 }
@@ -139,7 +146,8 @@ input::placeholder, textarea::placeholder { color: var(--faint) !important; -web
 [class*="st-key-goalrows_"] [data-testid="stNumberInputContainer"] { width: 72px; flex: none; }
 [class*="st-key-goalrows_"] input { text-align: right; }
 [data-testid="stForm"] { padding: 0; border: 0; }
-[role="dialog"] h2 { font-size: 19px !important; line-height: 24px !important; }
+[role="dialog"] h2, [role="dialog"] h2 [data-testid="stMarkdownContainer"] p { font-family: inherit; font-size: 19px !important; line-height: 24px !important; }
+.stApp [role="dialog"], [role="dialog"] { --page: var(--raised); }
 [data-testid="stLayoutWrapper"]:has(> .st-key-pad_merchant) { flex: none; } .st-key-pad_merchant { padding: 8px 12px 6px; }
 .progress { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; } .progress i { display: block; height: 100%; background: var(--accent); }
 [data-testid="stLayoutWrapper"]:has(> .st-key-so_progress) { flex: 1 1 90px; min-width: 60px; }
@@ -152,7 +160,7 @@ input::placeholder, textarea::placeholder { color: var(--faint) !important; -web
 [data-testid="stSidebar"] .st-key-reload button { gap: 0; }
 
 /* settings */
-[class*="st-key-setrow_"] { min-height: 36px; padding: 2px 12px; gap: 10px !important; } [class*="st-key-setrow_"]:not(.st-key-setrow_opens_on, .st-key-setrow_newest, .st-key-setrow_left_own) { border-top: 1px solid var(--border); }
+[class*="st-key-setrow_"] { min-height: 36px; padding: 2px 12px; gap: 4px 10px !important; } [class*="st-key-setrow_"]:not(.st-key-setrow_opens_on, .st-key-setrow_newest, .st-key-setrow_left_own) { border-top: 1px solid var(--border); }
 .setname { font-size: 13px; line-height: 18px; } .setvalue { font-size: 13px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 [class*="st-key-goalrows_"] [data-testid="stWidgetLabel"] { flex: 1; } [class*="st-key-goalrows_"] [data-testid="stWidgetLabel"] * { width: 100%; }
 [class*="st-key-goalrows_"] [data-testid="stWidgetLabel"] p { display: flex; } [class*="st-key-goalrows_"] [data-testid="stWidgetLabel"] em { width: auto; margin-left: auto; font-style: normal; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

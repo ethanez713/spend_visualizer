@@ -172,7 +172,7 @@ def _table(p: pd.DataFrame, timeframe: str, first: date, last: date) -> None:
                         "tip": f"Less than half of the {pct(usual)} saved over the whole period" if low else ""},
                 "running": ui.cell(num(row["cumulative"]), s=float(row["cumulative"]))}
 
-    with ui.panel("cash_table", f"{timeframe}s", f"{len(p):,}") as panel:
+    with ui.panel("cash_table", f"{timeframe}s", plural(len(p), timeframe.lower())) as panel:
         export = p.rename(columns={"period": timeframe, "income": "Income", "spend": "Spending", "net": "Net", "rate": "Saved %", "cumulative": "Running net", "partial": "Partial"})
         export = export[[timeframe, "Income", "Spending", "Net", "Saved %", "Running net", "Partial"]].round(2)
         panel.tools.download_button("CSV", lambda: sanitize_for_csv(export).to_csv(index=False), file_name="cash_flow.csv", mime="text/csv",

@@ -184,8 +184,7 @@ def _breakdown(cube: Cube, spec: GroupingSpec, measure: str, bar: Bar) -> None:
 
 def _pivot(cube: Cube, spec: GroupingSpec, column: str, measure: str) -> pd.DataFrame:
     """Value by month, hidden values included; every month of the period has a column."""
-    long = cube.rollup(GroupingSpec(group_by=[column, "month"], filters=spec.filters, date_from=spec.date_from, date_to=spec.date_to,
-                                    measures=[measure], order_by=None, include_hidden=True))
+    long = _by_value(cube, spec, column, measure, "month")
     if long.empty:
         return pd.DataFrame()
     wide = long.pivot_table(index=column, columns="month", values=measure, aggfunc="sum").fillna(0.0)
@@ -198,15 +197,25 @@ def _pivot(cube: Cube, spec: GroupingSpec, column: str, measure: str) -> pd.Data
     return wide[(wide.abs() > .004).any(axis=1)]
 
 
+def _by_value(cube: Cube, spec: GroupingSpec, column: str, measure: str, *also: str) -> pd.DataFrame:
+    """One measure by value. A row left out of the totals for another reason, such as its
+    shop being hidden, is left out of its value too, so the values add up to the total; a
+    value that is itself hidden still shows what it holds."""
+    asked = GroupingSpec(group_by=[column, *also], filters=spec.filters, date_from=spec.date_from, date_to=spec.date_to,
+                         measures=[measure], order_by=None)
+    whole = cube.rollup(replace(asked, include_hidden=True))
+    hidden = whole[column].map(lambda v: state.is_hidden(column, v)).astype(bool)
+    return pd.concat([cube.rollup(asked), whole[hidden]], ignore_index=True)
+
+
 def _grid(cube, spec, column, measure, pivot, years, bar, panel) -> None:
     if pivot.empty:
         ui.note("Nothing matches these filters.")
         return
-    counts = cube.rollup(GroupingSpec(group_by=[column], filters={**spec.filters, "flow": measure}, date_from=spec.date_from,
-                                      date_to=spec.date_to, measures=["count"], order_by=None, include_hidden=True)).set_index(column)["count"]
+    counts = _by_value(cube, replace(spec, filters={**spec.filters, "flow": measure}), column, "count").set_index(column)["count"]
     months = _averaging_months(cube, spec, measure)
     before = _before(cube, spec, bar.earliest)
-    was = None if before is None else cube.rollup(replace(before, group_by=[column], measures=[measure], order_by=None, include_hidden=True)).set_index(column)[measure]
+    was = None if before is None else _by_value(cube, before, column, measure).set_index(column)[measure]
     parts = pivot.T.groupby(lambda m: m[:4]).sum().T if years else pivot
     totals = pivot.sum(axis=1).sort_values(ascending=False)
     hidden = {v for v in pivot.index if state.is_hidden(column, v)}
@@ -453,7 +462,11 @@ def _charges_panel(cube: Cube, bar: Bar, spec: GroupingSpec, text: str, least: f
 
     chips = _narrowing(root, level, cell, text, cats, least, budget_cat, transfers_only, pending_only)
     title = " › ".join(_disp(CATEGORY_LEVELS[i], v) for i, v in enumerate(root)) or (_disp(*level) if level else "Transactions")
-    with ui.panel("transactions", title, f"{len(out):,}, {usd(net_amount(out)) if len(out) else '$0'}") as panel:
+    counted = out[~out["hidden"]]
+    held = f"{len(counted):,}, {usd(net_amount(counted)) if len(counted) else '$0'}"
+    if len(out) > len(counted):
+        held += f", and {len(out) - len(counted):,} left out of totals"
+    with ui.panel("transactions", title, held) as panel:
         with panel.tools.popover(f"Category **{len(cats) or 'All'}**", key="drop_txn_cats"):
             st.multiselect("Category", options, key="txn_cats", placeholder="All", format_func=category_name)
         only = " and ".join(n for n, on in (("suggestions", pending_only), ("transfers", transfers_only)) if on)

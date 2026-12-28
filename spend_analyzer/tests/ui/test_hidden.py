@@ -30,6 +30,16 @@ def test_given_top_category_hidden_when_rerun_then_total_excludes_it(at, top):
     assert value(rows(at, "spend_grid_tier1")[name]["share"]) == "hidden"
 
 
+def test_given_a_shop_hidden_when_grouped_by_category_then_the_rows_still_add_up_to_the_total(at, cube_df):
+    spend = cube_df[cube_df["flow"] == "spend"]
+    shop = spend.groupby("merchant_id")["spend"].sum().idxmax()
+    at.session_state[state.HIDDEN_KEY] = [{"dim": "merchant_id", "value": shop, "label": "a shop"}]
+    at.run()
+    left = spend[spend["merchant_id"] != shop]["spend"].sum()
+    assert _total(at) == usd(left)
+    assert abs(sum(_categories(at).values()) - left) < 0.01
+
+
 def test_given_hidden_category_when_shown_again_in_settings_then_total_restored(at, top):
     go(at, "Settings")
     send(at, "set_hidden", type="act", id="0", act="show")

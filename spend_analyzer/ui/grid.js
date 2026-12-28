@@ -123,7 +123,7 @@ export default function ({parentElement, data, setTriggerValue}) {
       if (serverSort) send({type: "sort", ...next});
       else { kept.sort = next; draw(); }
     };
-    return h("th", {class: [column.a === "r" ? "r" : "", column.stick ? "stick" : ""].join(" "), scope: "col",
+    return h("th", {class: [column.a === "r" ? "r" : "", column.stick ? "stick" : ""].join(" "), scope: "col", "data-kind": column.kind || null,
       "aria-sort": active ? (sort.down ? "descending" : "ascending") : null},
       column.sort === false || !column.t ? h("span", {"data-tip": column.tip}, column.t || "")
         : h("button", {type: "button", class: "head", onclick: act, "data-tip": column.tip},

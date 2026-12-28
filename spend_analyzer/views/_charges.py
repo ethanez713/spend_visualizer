@@ -64,7 +64,7 @@ def cells(row: dict, newest: date, people: dict[str, str]) -> dict:
 
 def charges(rows: pd.DataFrame, key: str, columns: list[str], *, newest: date, label: str = "Charges",
             order: tuple[str, bool] | None = None, check: bool = False, pick: bool = False, maxh: int | None = None,
-            rh: int = 26, scope: str = "transaction", empty: str = "No charges") -> dict | None:
+            rh: int = 26, widths: dict[str, int] | None = None, scope: str = "transaction", empty: str = "No charges") -> dict | None:
     """The charges in ``rows``, newest first unless ``order`` (a column and whether it runs
     down) or a pressed header says otherwise. Fix opens here; anything else is returned."""
     order_key, limit_key = f"_{key}_order", f"_{key}_limit"
@@ -82,10 +82,11 @@ def charges(rows: pd.DataFrame, key: str, columns: list[str], *, newest: date, l
         limit = FIRST_ROWS
     ordered = rows.sort_values(SORTS_ON.get(k, "date_resolved"), ascending=not down, kind="stable") if len(rows) else rows
     people = first_names(st.session_state[page_nav.CUBE_KEY].distinct("person"))
-    shown = [{"id": str(r["transaction_id"]), "name": _blank(r.get("merchant")), "c": cells(r, newest, people)}
+    shown = [{"id": str(r["transaction_id"]), "name": _blank(r.get("merchant")), "c": cells(r, newest, people), "dim": bool(r.get("hidden"))}
              for r in ordered.head(limit).to_dict("records")]
     left = len(rows) - len(shown)
-    event = ui.table(key, [_COLUMNS[c] for c in columns], shown, label=label, check=check, pick=pick, rh=rh, maxh=maxh,
+    columns_shown = [_COLUMNS[c] | {"w": (widths or {}).get(c, _COLUMNS[c]["w"])} for c in columns]
+    event = ui.table(key, columns_shown, shown, label=label, check=check, pick=pick, rh=rh, maxh=maxh,
                      sort={"k": k, "down": down}, more=f"{left:,} more" if left else "", empty=empty, on_event=on_event)
     if event and event["type"] == "act":
         open_fix(event["id"], scope)

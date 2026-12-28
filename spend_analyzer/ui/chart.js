@@ -46,7 +46,7 @@ const DRAWN = {
     const path = line => line.values.map((v, i) => v === null ? "" : `${i === 0 || line.values[i - 1] === null ? "M" : "L"}${x(line.from + i)},${y(v)}`).join("");
     const labels = data.lines.filter(line => line.label && line.kind !== "now").map(line => {
       const last = line.values.length - 1;
-      return {y: y(line.values[last]) + (line.kind === "pace" ? 18 : -7), x: Math.min(x(line.from + last), w - box.r) - 2, line};
+      return {y: y(line.values[last]) - 7, x: Math.min(x(line.from + last), w - box.r) - 2, line};
     });
     const limit = data.budget ? y(data.budget) : null;
     labels.forEach(one => { if (limit !== null && one.y > limit - 5 && one.y < limit + 14) one.y = one.line.kind === "avg" ? y(one.line.values.at(-1)) + 17 : limit - 6; });
@@ -110,12 +110,14 @@ const DRAWN = {
     const all = [...data.a, ...data.b, ...data.net];
     const {y, grid} = frame(w, height, box, Math.min(0, ...all), Math.max(1, ...all));
     const slot = (w - box.l - box.r) / n, bw = Math.min(42, slot * 0.38);
-    const parts = [...grid], every = Math.ceil(56 / slot), at = i => box.l + slot * (i + .5);
+    const parts = [...grid], names = [], every = Math.ceil(56 / slot), at = i => box.l + slot * (i + .5);
     data.cats.forEach((cat, i) => {
       const soft = data.partial[i] ? .45 : 1;
       const put = (v, x, token) => {
         parts.push(s("rect", {x, width: bw, y: y(Math.max(v, 0)), height: Math.max(v ? 1 : 0, Math.abs(y(0) - y(v))), style: fill(token), opacity: soft}));
-        if (bw > 30) parts.push(text(x + bw / 2, y(Math.max(v, 0)) - 6, whole(v), "direct mid halo", {style: fill(token)}));
+        const top = y(Math.max(v, 0)), line = y(data.net[i]), crossed = line > top - 22 && line < top + 2 && y(0) - top > 34;
+        if (bw > 30) names.push(crossed ? text(x + bw / 2, top + 16, whole(v), "direct mid plain", {style: fill("page")})
+          : text(x + bw / 2, top - 6, whole(v), "direct mid halo", {style: fill(token)}));
       };
       put(data.a[i], at(i) - bw - 1, "good");
       put(data.b[i], at(i) + 1, "accent");
@@ -124,7 +126,7 @@ const DRAWN = {
     data.net.forEach((v, i) => { if (i) parts.push(s("line", {x1: at(i - 1), y1: y(data.net[i - 1]), x2: at(i), y2: y(v),
       class: `line net ${data.partial[i] || data.partial[i - 1] ? "dotted" : ""}`})); });
     data.net.forEach((v, i) => parts.push(s("circle", {cx: at(i), cy: y(v), r: slot > 20 ? 4 : 2, class: "dot"})));
-    return [...parts, ...scanner(tip, data.cats.map((cat, i) => ({
+    return [...parts, ...names, ...scanner(tip, data.cats.map((cat, i) => ({
       x: box.l + slot * i, y: box.t, w: slot, height: height - box.t - box.b, act: () => send({type: "pick", id: String(i)}), label: `${data.full[i]}, open its charges`,
       lines: [[data.full[i], ""], ["Income", money(data.a[i]), "good"], ["Spending", money(data.b[i]), "accent"], ["Net", money(data.net[i]), "ink"]]})))];
   },

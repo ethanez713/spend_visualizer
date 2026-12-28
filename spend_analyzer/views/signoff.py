@@ -258,8 +258,8 @@ class _Page:
 
         top = shops["count"].head(10).sum() / max(shops["count"].sum(), 1)
         with ui.panel("so_shops", "Shops, most charges first", f"top 10 = {top:.0%}" if len(shops) > 10 else plural(len(shops), "shop"), stretch=True):
-            ui.table("so_shop_pick", [ui.col("rank", "", 34, "r", sort=False), ui.col("name", "Shop", None, min=120), ui.col("count", "Count", 52, "r"), ui.col("spent", "Spent", 62, "r"),
-                                      ui.col("says", "Category", 136)],
+            ui.table("so_shop_pick", [ui.col("rank", "", 34, "r", sort=False), ui.col("name", "Shop", None, min=100), ui.col("count", "Count", 48, "r"), ui.col("spent", "Spent", 58, "r"),
+                                      ui.col("says", "Category", None, min=64)],
                      [{"id": i, "name": str(r["name"]), "c": {"rank": ui.cell(str(n), tone="muted"), "name": ui.cell(r["name"], bold=i == shop), "count": f"{r['count']:,}",
                                                                "spent": ui.cell(num(r["spent"]), tone="muted", s=float(r["spent"])), "says": about(r)}}
                       for n, (i, r) in enumerate(shops.iterrows(), 1)], pick=True, picked=shop, follow=True, label="Shops to review", maxh=812, on_event=pick)

@@ -4,7 +4,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e._browser import assert_no_exception, component, first_cell, go, press_first_row, table_rows, wait_idle
+from tests.e2e._browser import assert_no_exception, component, expect_chips, first_cell, go, press_first_row, table_rows, wait_idle
 
 pytestmark = pytest.mark.e2e
 
@@ -22,28 +22,28 @@ def test_given_a_budget_row_when_pressed_then_spending_filters_that_category(app
     go(app, "Budget")
     press_first_row(app, "budget_pick")
     _assert_landed_on_spending(app)
-    assert app.locator('[class*="st-key-chip_"]').count() >= 1
+    expect_chips(app, 1)
 
 
 def test_given_a_month_table_row_when_pressed_then_spending_has_category_and_period(app):
     go(app, "Budget")
     press_first_row(app, "budget_grid")
     _assert_landed_on_spending(app)
-    assert app.locator('[class*="st-key-chip_"]').count() >= 2
+    expect_chips(app, 2)
 
 
 def test_given_a_category_on_month_when_pressed_then_spending_focuses_on_it(app):
     go(app, "Month")
     press_first_row(app, "month_categories")
     _assert_landed_on_spending(app)
-    assert app.locator('[class*="st-key-chip_"]').count() >= 1
+    expect_chips(app, 1)
 
 
 def test_given_a_cash_flow_row_when_pressed_then_spending_shows_that_period(app):
     go(app, "Cash flow")
     press_first_row(app, "cash_pick")
     _assert_landed_on_spending(app)
-    assert app.locator('[class*="st-key-chip_"]').count() >= 1
+    expect_chips(app, 1)
 
 
 def test_given_a_large_charge_when_pressed_then_spending_searches_its_merchant(app):

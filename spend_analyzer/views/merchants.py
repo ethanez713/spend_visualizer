@@ -126,7 +126,7 @@ def _detail(rows: pd.DataFrame, sub: pd.DataFrame, name: str, newest: date) -> N
             ui.chart("merchant_months", "bars", height=108, label=f"Spending at {name} by month",
                      cats=[f"{d:%b}" for d in dates], full=[f"{d:%B %Y}" for d in dates], values=[round(float(v), 2) for v in monthly])
         columns = ["date", "amount", "budget", "category", "person", "account", "fix"]
-        charges(sub, "merchant_charges", columns, newest=newest, label=f"Charges at {name}", maxh=292, rh=28)
+        charges(sub, "merchant_charges", columns, newest=newest, label=f"Charges at {name}", maxh=292, rh=29, widths={"date": 66, "budget": 106, "category": 106, "person": 58})
 
 
 @dialog("Merge merchants")

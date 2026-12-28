@@ -397,7 +397,7 @@ def _categories(table, lately, bar, budget, month, window, ledger_present, notes
 
     year_name = table["year_name"].iloc[0] if len(table) else str(month.year)
     columns = [ui.col("name", "Category", 142, stick=True), ui.col("now", f"{month:%B}", 74, "r"), ui.col("goal", "Goal", 62, "r"), ui.col("left", "Left", 66, "r"),
-               ui.col("bar", f"0 to {BAR_MAX}% of goal", None, min=180, kind="bullet"), ui.col("year", f"{year_name} avg", 74, "r"),
+               ui.col("bar", f"0 to {BAR_MAX}% of goal", None, min=130, kind="bullet"), ui.col("year", f"{year_name} avg", 74, "r"),
                ui.col("avg", f"{window}-mo avg", 78, "r"), ui.col("used", "% of goal", 78, "r", tip=f"The {window}-month average against the goal."),
                ui.col("diff", "Avg diff", 72, "r"), ui.col("spark", plural(len(spark), "month"), 122, kind="spark")]
     with ui.panel("budget_categories", "Categories, furthest over first", keys=key) as panel:

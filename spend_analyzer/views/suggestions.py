@@ -41,9 +41,9 @@ def render(df: pd.DataFrame, bar: Bar) -> None:
             return
         with ui.panel("suggestions", "Categories to settle", f"{plural(len(rows), 'charge')}, largest first"):
             event = ui.table("suggestions_table", [
-                ui.col("name", "Shop", 140), ui.col("amount", "Amount", 86, "r"), ui.col("date", "Date", 60), ui.col("text", "Description", 108),
-                ui.col("now", "Category", 156), ui.col("new", "Suggested", 164), ui.col("by", "By", 108), ui.col("why", "Why", None, min=140),
-                ui.col("x", "", 300, "r", kind="acts", sort=False)],
+                ui.col("name", "Shop", 130), ui.col("amount", "Amount", 76, "r"), ui.col("date", "Date", 60), ui.col("text", "Description", 108),
+                ui.col("now", "Category", 134, wrap=True), ui.col("new", "Suggested", 134, wrap=True), ui.col("by", "By", 108), ui.col("why", "Why", None, min=130, wrap=True),
+                ui.col("x", "", 276, "r", kind="acts", sort=False)],
                 [_line(row, bar) for row in rows.to_dict("records")], label="Suggestions", rh=36)
         if event and event["type"] == "act":
             _act(rows[rows["transaction_id"].astype(str) == event["id"]].iloc[0], event["act"])

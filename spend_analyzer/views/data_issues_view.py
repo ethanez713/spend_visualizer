@@ -84,9 +84,9 @@ def _conflicts(conflicts: list[dict], known: list[str]) -> None:
         if problem:
             ui.note(f"Settling is not available: {problem}", "bad")
         event = ui.table("di_table", [
-            ui.col("name", "Charge", 190), ui.col("amount", "Amount", 84, "r"), ui.col("date", "Date", 92), ui.col("about", "About", 210, wrap=True),
-            ui.col("x", "Use", None, min=320, kind="acts", sort=False, wrap=True),
-            ui.col("other", "Another line", 160, kind="select", options=known, labels={"": "Choose", **{c: category_name(c) for c in known}}, sort=False)],
+            ui.col("name", "Charge", None, min=130), ui.col("amount", "Amount", 78, "r"), ui.col("date", "Date", 88), ui.col("about", "About", 150, wrap=True),
+            ui.col("x", "Use", None, min=262, kind="acts", sort=False, wrap=True),
+            ui.col("other", "Another line", 140, kind="select", options=known, labels={"": "Choose", **{c: category_name(c) for c in known}}, sort=False)],
             [_line(c, known, off=bool(problem)) for c in conflicts], label="Conflicts to settle", rh=40)
     ui.note("Nothing changes until you choose. The next run writes the choice into the Sheets that still exist.")
     if event and event["type"] in ("act", "edit"):

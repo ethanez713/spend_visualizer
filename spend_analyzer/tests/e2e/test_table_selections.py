@@ -4,7 +4,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e._browser import assert_no_exception, component, figure, first_cell, go, parts, segment, table_rows, wait_idle
+from tests.e2e._browser import assert_no_exception, component, figure, first_cell, go, leave_out_ticked, parts, segment, show_all_again, table_rows, wait_idle
 
 pytestmark = pytest.mark.e2e
 
@@ -29,28 +29,24 @@ def test_given_two_rows_ticked_then_the_actions_say_so(app):
 def test_given_a_row_left_out_then_the_total_drops_and_settings_brings_it_back(app):
     base = _total(app)
     _tick(app, "spend_grid_tier1", 0)
-    app.get_by_role("button", name="Leave out of totals").click()
-    wait_idle(app)
+    leave_out_ticked(app)
     assert _total(app) < base
     go(app, "Settings")
-    app.get_by_role("button", name=re.compile("^Show all")).click()
-    wait_idle(app)
+    show_all_again(app)
     go(app, "Spending")
     assert _total(app) == base
 
 
 def test_given_the_top_category_left_out_then_the_chart_drops_it_and_says_so(app, top_tier1):
     _tick(app, "spend_grid_tier1", 0)
-    app.get_by_role("button", name="Leave out of totals").click()
-    wait_idle(app)
+    leave_out_ticked(app)
     segment(app, "spend_as", "Treemap")
     expect(parts(app).first).to_be_visible()
     labels = [str(p.get_attribute("data-label")).lower() for p in parts(app).all()]
     assert top_tier1.lower() not in labels
     expect(app.get_by_text(re.compile("Hidden, not drawn"))).to_be_visible()
     go(app, "Settings")
-    app.get_by_role("button", name=re.compile("^Show all")).click()
-    wait_idle(app)
+    show_all_again(app)
 
 
 def test_given_a_ticked_row_when_noted_for_triage_then_the_form_opens(app):

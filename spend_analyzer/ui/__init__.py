@@ -63,12 +63,17 @@ def table(key: str, columns: list[dict], rows: list[dict], *, label: str, total:
     ticks = st.session_state.get(_ticks_key(key)) or {"ids": [], "seq": 0}
     data: dict[str, Any] = {
         "columns": columns, "rows": rows, "total": total, "pick": pick, "picked": picked, "check": check,
-        "rh": rh, "maxh": maxh, "follow": follow, "more": more, "empty": empty, "label": label}
+        "rh": rh, "maxh": maxh and _whole_rows(maxh, rh), "follow": follow, "more": more, "empty": empty, "label": label}
     if sort is not None:
         data["sort"] = sort
     if check:
         data |= {"checked": checked(key, rows), "seq": ticks["seq"]}
     return _mount("grid", key, data, handle)
+
+
+def _whole_rows(maxh: int, rh: int) -> int:
+    """The height nearest ``maxh`` that ends at the bottom of a row, under a header of 27."""
+    return 27 + round((maxh - 27) / rh) * rh
 
 
 def _ticks_key(key: str) -> str:

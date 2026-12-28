@@ -62,7 +62,7 @@ def render(cube: Cube, qc: dict, bar: Bar) -> None:
     bar.facets()
     with st.container(key="content"):
         ui.figures("qc_figures", [
-            ui.figure("Transactions", f"{qc.get('n_transactions', 0):,}"), ui.figure("Spending", usd(qc.get("spend_total", 0.0))), ui.figure("Income", usd(qc.get("income_total", 0.0))),
+            ui.figure("Transactions", f"{qc.get('n_transactions', 0):,}", "whole archive"), ui.figure("Spending", usd(qc.get("spend_total", 0.0))), ui.figure("Income", usd(qc.get("income_total", 0.0))),
             ui.figure("Net", usd(qc.get("net_total", 0.0))), ui.figure("Left out", f"{qc.get('n_excluded', 0):,}", usd(qc.get("excluded_sum", 0.0)), tip="Transfers and card payments: money moved, not spent."),
             ui.figure("Settled pending dropped", f"{qc.get('n_settled_pending_dropped', 0):,}", tip="Pending charges replaced by the posted one.")], label="Whole archive")
         sums, state = tie_out(cube, bar.spec()), health(qc, *sheet_state())

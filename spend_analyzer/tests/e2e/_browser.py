@@ -74,6 +74,24 @@ def breadcrumbs(page: Page) -> list[str]:
     return [t.strip() for t in page.locator(_CRUMB_BUTTONS).all_inner_texts()]
 
 
+def expect_chips(page: Page, at_least: int) -> None:
+    expect(page.locator('[class*="st-key-chip_"]').nth(at_least - 1)).to_be_visible(timeout=15000)
+
+
+def _press_until_gone(page: Page, button: Locator) -> None:
+    button.click()
+    expect(button).to_have_count(0, timeout=15000)
+    wait_idle(page)
+
+
+def leave_out_ticked(page: Page) -> None:
+    _press_until_gone(page, page.get_by_role("button", name="Leave out of totals"))
+
+
+def show_all_again(page: Page) -> None:
+    _press_until_gone(page, page.get_by_role("button", name=re.compile("^Show all")))
+
+
 def assert_no_exception(page: Page) -> None:
     exc = page.locator('[data-testid="stException"]')
     assert exc.count() == 0, f"app rendered an exception: {exc.first.inner_text()[:500]}"
