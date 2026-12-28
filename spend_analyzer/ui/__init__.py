@@ -101,6 +101,10 @@ def keypad(key: str, on_event: Callable[[dict], None], **data) -> None:
     _mount("keys", key, data, on_event)
 
 
+def close_drawer_after_choice() -> None:
+    _mount("browser", "drawer", {"drawer": True})
+
+
 def theme_picker(paths: list[str]) -> None:
     _mount("browser", "theme_choice", {"paths": paths})
 

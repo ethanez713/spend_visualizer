@@ -12,11 +12,22 @@ function copyButton(root, data) {
   root.replaceChildren(button);
 }
 
+/* On a phone the page list lies over the page, so a choice made in it closes it. */
+function closeAfterChoice(root) {
+  if (root.dataset.closes) return;
+  root.dataset.closes = "1";
+  const list = root.getRootNode().host.closest('[data-testid="stSidebar"]');
+  list.addEventListener("click", event => {
+    if (innerWidth < 768 && event.composedPath().some(e => e.tagName === "A")) list.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click();
+  });
+}
+
 const saved = path => `stActiveTheme-${path}-v2`;
 
 export default function ({parentElement, data}) {
   const [root] = mounted(parentElement);
   if (data.copy !== undefined) return copyButton(root, data);
+  if (data.drawer) return closeAfterChoice(root);
   let now = "System";
   try { now = JSON.parse(localStorage.getItem(saved(location.pathname))) || "System"; } catch { /* private mode */ }
   root.replaceChildren(h("div", {class: "pickone", role: "radiogroup", "aria-label": "Theme"},

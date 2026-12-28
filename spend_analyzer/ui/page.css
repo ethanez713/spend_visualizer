@@ -18,7 +18,9 @@ header[data-testid="stHeader"] { height: 0; min-height: 0; background: transpare
 
 /* sidebar */
 section[data-testid="stSidebar"] { width: 172px !important; min-width: 172px !important; background: var(--page); border-right: 1px solid var(--border); }
-section[data-testid="stSidebar"][aria-expanded="false"] { min-width: 0 !important; width: 0 !important; border: 0; }
+section[data-testid="stSidebar"][data-collapsed="true"] { min-width: 0 !important; width: 0 !important; border: 0; overflow: hidden; }
+[data-testid="stExpandSidebarButton"] { position: fixed !important; left: 8px; top: 8px; z-index: 999991; }
+.stApp:has([data-testid="stExpandSidebarButton"]) .st-key-topbar { padding-left: 48px; }
 section[data-testid="stSidebar"] > div:first-child { width: 172px !important; }
 [data-testid="stSidebarHeader"] { position: absolute; right: 2px; top: 6px; height: 32px; padding: 0; z-index: 3; width: auto; }
 [data-testid="stSidebarContent"] { padding: 0 !important; scrollbar-gutter: auto !important; }
@@ -89,6 +91,8 @@ button[data-testid^="stBaseButton"]:focus-visible { outline: 2px solid var(--acc
 input::placeholder, textarea::placeholder { color: var(--faint) !important; -webkit-text-fill-color: var(--faint) !important; opacity: 1 !important; }
 [data-testid="stWidgetLabel"] { min-height: 0; margin-bottom: 4px; }
 [data-testid="stWidgetLabel"] p { font-size: 12px; line-height: 16px; color: var(--muted); }
+[data-testid="stRadioOption"]:not([data-selected="true"]) > div > div:first-child, [data-testid="stCheckbox"] label:not([data-selected="true"]):not(:has([role="switch"])) > span + div { box-shadow: inset 0 0 0 1px var(--faint); }
+[data-testid="stSidebarCollapseButton"] { visibility: visible !important; }
 [data-testid="stCheckbox"] p, [data-testid="stRadio"] [role="radiogroup"] p { font-size: 13px; line-height: 18px; color: var(--ink); }
 [data-testid="stCaptionContainer"] { opacity: 1; }
 [data-testid="stCaptionContainer"] p { font-size: 12px; line-height: 17px; color: var(--muted); }
@@ -113,9 +117,10 @@ input::placeholder, textarea::placeholder { color: var(--faint) !important; -web
 .key i { display: inline-block; flex: none; background: var(--k); } .key .box { width: 10px; height: 10px; border-radius: 1px; } .key .bar { width: 2px; height: 14px; }
 .key .line { width: 14px; height: 2px; } .key .ring { width: 9px; height: 9px; border-radius: 50%; background: none; border: 2.5px solid var(--k); }
 [class*="st-key-pad_"] { padding: 12px; }
+[data-testid="stElementContainer"]:has(.says) + [data-testid="stElementContainer"] .says { padding-top: 0; }
 .says { margin: 0; padding: 8px 12px; font-size: 13px; line-height: 18px; color: var(--muted); }
 .good { color: var(--good) !important; } .bad { color: var(--bad) !important; }
-.attention { padding: 28px 18px; } .attention h2 { margin: 0; padding: 0; font-size: 19px; line-height: 24px; } .attention p { margin: 4px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.attention { padding: 28px 18px; } .attention h2 { margin: 0; padding: 0; font-size: 19px; line-height: 24px; } .attention p { margin: 4px 0 0; white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; line-height: 18px; color: var(--muted); }
 .attention.bad h2 { color: var(--bad); }
 
 /* Columns of panels stack when a table in one would hide its last columns. Review keeps the
@@ -128,9 +133,8 @@ input::placeholder, textarea::placeholder { color: var(--faint) !important; -web
 }
 @media (max-width: 960px) { .st-key-page_settings, .st-key-page_review, .st-key-page_review [data-testid="stColumn"]:last-child { --share: 100%; } }
 @media (max-width: 767px) {
-  [data-testid="stExpandSidebarButton"] { position: fixed !important; left: 8px; top: 8px; z-index: 999991; }
   [class*="st-key-ptools_"]:has(button, label) { justify-content: flex-start !important; } [data-testid="stLayoutWrapper"]:has(> [class*="st-key-ptools_"] :is(button, label)) { flex: 1 1 100%; }
-  .st-key-topbar { padding-left: 48px; } .st-key-content { padding: 0 10px; }
+  .st-key-content { padding: 0 10px; }
   [data-testid="stLayoutWrapper"]:has(> [class*="st-key-find_"]) { max-width: none; }
 }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 13px; line-height: 18px; }
@@ -139,6 +143,7 @@ input::placeholder, textarea::placeholder { color: var(--faint) !important; -web
 .st-key-crumbs, .st-key-pad_narrowing, .st-key-pad_spend_ticked { padding: 6px 12px; border-bottom: 1px solid var(--border); gap: 6px !important; row-gap: 4px !important; }
 .st-key-pad_spend_ticked .says { padding: 0 6px 0 0; }
 .st-key-crumbs button:disabled { background: transparent !important; color: var(--ink) !important; font-weight: 700; }
+.st-key-pad_no_goals { padding: 0 18px; margin-top: -24px; }
 .st-key-pad_budget_csv { padding: 12px; } [data-testid="stLayoutWrapper"]:has(> .st-key-pad_budget_csv) { margin-top: auto; }
 [class*="st-key-goalrows_"] { gap: 6px !important; }
 [class*="st-key-goalrows_"] [data-testid="stNumberInput"] { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -157,6 +162,7 @@ input::placeholder, textarea::placeholder { color: var(--faint) !important; -web
 .facts { padding: 0 !important; margin: 0 !important; } .facts dt, .facts dd { margin: 0 !important; padding: 0 !important; font-weight: 400; }
 .st-key-reload button > div, .st-key-so_undo_last button > div { margin-left: 6px; }
 [data-testid="stToastContainer"] { inset: auto 18px 18px auto !important; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-drawer), .st-key-drawer { display: none; }
 [data-testid="stSidebar"] .st-key-reload button { gap: 0; }
 
 /* settings */

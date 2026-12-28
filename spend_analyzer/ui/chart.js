@@ -44,13 +44,14 @@ const DRAWN = {
     const {y, grid} = frame(w, height, box, Math.min(0, ...all), Math.max(1, data.budget || 0, ...all));
     const x = day => box.l + (day - 1) / (data.days - 1) * (w - box.l - box.r);
     const path = line => line.values.map((v, i) => v === null ? "" : `${i === 0 || line.values[i - 1] === null ? "M" : "L"}${x(line.from + i)},${y(v)}`).join("");
-    const labels = data.lines.filter(line => line.label && line.kind !== "now").map(line => {
+    const now = data.lines.find(line => line.kind === "now");
+    const nowAtEnd = now?.values.length > 0 && x(now.from + now.values.length - 1) > w - 110;
+    const labels = data.lines.filter(line => line.label && (line.kind !== "now" || nowAtEnd)).map(line => {
       const last = line.values.length - 1;
-      return {y: y(line.values[last]) - 7, x: Math.min(x(line.from + last), w - box.r) - 2, line};
+      return {y: y(line.values[last]) - (line.kind === "now" ? 11 : 7), x: Math.min(x(line.from + last), w - box.r) - 2, line};
     });
     const limit = data.budget ? y(data.budget) : null;
     labels.forEach(one => { if (limit !== null && one.y > limit - 5 && one.y < limit + 14) one.y = one.line.kind === "avg" ? y(one.line.values.at(-1)) + 17 : limit - 6; });
-    const now = data.lines.find(line => line.kind === "now");
     const parts = [...grid];
     const daysShown = [1, 5, 10, 15, 20, 25, 30].filter(d => d <= data.days && (!data.day || d === data.day || Math.abs(d - data.day) > 1));
     for (const d of new Set([...daysShown, data.day].filter(Boolean)))
@@ -65,8 +66,7 @@ const DRAWN = {
     if (now && now.values.length) {
       const last = now.values.length - 1, cx = x(now.from + last), cy = y(now.values[last]);
       parts.push(s("circle", {cx, cy, r: 5, style: fill("accent")}));
-      const flip = cx > w - 110;
-      parts.push(text(cx + (flip ? -9 : 9), cy + 17, now.label, `direct now ${flip ? "end" : ""}`));
+      if (!nowAtEnd) parts.push(text(cx + 9, cy + 17, now.label, "direct now"));
     }
     const step = (w - box.l - box.r) / (data.days - 1);
     const rects = Array.from({length: data.days}, (_, i) => i + 1).map(d => ({

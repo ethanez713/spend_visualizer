@@ -27,3 +27,26 @@ def test_given_dark_chosen_in_settings_when_another_page_opens_then_it_is_dark(p
         open_app(page, app_server + path)
         red = page.evaluate("() => +getComputedStyle(document.querySelector('.stApp')).backgroundColor.match(/\\d+/)[0]")
         assert red < 60, f"{path or '/'} is not dark"
+
+
+def test_given_the_page_list_collapsed_then_the_page_takes_its_room_and_a_button_brings_it_back(page, app_server):
+    page.set_viewport_size({"width": 1440, "height": 900})
+    open_app(page, f"{app_server}/spending")
+    main, side = page.get_by_test_id("stMain"), page.get_by_test_id("stSidebar")
+    page.get_by_role("button", name="Collapse sidebar").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=stMain]').getBoundingClientRect().left < 2")
+    assert main.bounding_box()["width"] >= 1438
+    again = page.get_by_role("button", name="Expand sidebar")
+    assert again.bounding_box()["y"] >= 0
+    again.click()
+    page.wait_for_function("() => document.querySelector('[data-testid=stMain]').getBoundingClientRect().left > 100")
+    expect(side.get_by_role("link", name="Budget")).to_be_visible()
+
+
+def test_given_a_phone_when_a_page_is_chosen_then_the_page_list_gets_out_of_the_way(page, app_server):
+    page.set_viewport_size({"width": 390, "height": 844})
+    open_app(page, f"{app_server}/spending")
+    page.get_by_role("button", name="Expand sidebar").click()
+    page.get_by_test_id("stSidebar").get_by_role("link", name="Budget").click()
+    expect(page.locator(".st-key-budget_pick")).to_be_visible(timeout=15000)
+    expect(page.get_by_role("button", name="Expand sidebar")).to_be_visible()

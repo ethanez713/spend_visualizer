@@ -148,7 +148,7 @@ export default function ({parentElement, data, setTriggerValue}) {
       data.columns.map(column => {
         const cell = row.c[column.k];
         const heat = cell && typeof cell === "object" && cell.h;
-        return h("td", {class: [column.a === "r" ? "r" : "", column.kind ? `k-${column.kind}` : "", heat !== undefined && heat !== null && heat !== 0 ? "heat" : "", cell && cell.act ? "cellact" : "", column.stick ? "stick" : "", column.wrap ? "wraps" : ""].join(" "),
+        return h("td", {class: [column.a === "r" ? "r" : "", column.kind ? `k-${column.kind}` : "", heat ? "heat" : "", cell && cell.act ? "cellact" : "", column.stick ? "stick" : "", column.wrap ? "wraps" : ""].join(" "),
           style: heat ? `--h:${heat}` : null, "data-tip": cell && typeof cell === "object" ? cell.tip : null,
           onclick: cell && cell.act ? event => { event.stopPropagation(); send({type: "cell", id: row.id, col: column.k}); } : null},
           drawCell(cell, column, row, send));

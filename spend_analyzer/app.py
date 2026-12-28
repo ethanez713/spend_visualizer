@@ -24,7 +24,7 @@ from config_io import CONFIG_DIR, PERSONAL_CONFIG_DIR, load_app_config, load_bud
 from cube import Cube
 from data import MIRROR_CSV, build_cube, forget
 from ingest.load import stat_source
-from ui import attention, icons
+from ui import attention, close_drawer_after_choice, icons
 from ui.bar import Bar, day
 from ui.dialogs import show_open
 from views import budget as budget_view
@@ -216,6 +216,7 @@ def _sidebar(pages: dict, here, counts: dict[str, int], anchor: date) -> None:
             st.html(f'<div class="asof">Data to {html.escape(day(anchor, year=True))}</div>')
             if st.button("Reload", key="reload", type="tertiary"):
                 reload()
+            close_drawer_after_choice()
 
 
 def reload() -> None:

@@ -78,7 +78,7 @@ def render(df: pd.DataFrame, todo: pd.DataFrame, budget: Budget, bar: Bar) -> No
             else:
                 page.groups()
         edits_by_id = {e.get("id"): e for e in entries if e.get("action") == budget_edits.ACTION}
-        left, right = st.columns([3, 2])
+        left, right = (st.container(), st.container()) if todo.empty else st.columns([3, 2])
         with left:
             _batch_rules(todo, edits_by_id, known_categories(budget, df["budget_cat"].dropna().unique()))
             _suggestions(df, current, categories)

@@ -492,8 +492,8 @@ def open_adjustments(categories: list[str], last_day: str) -> None:
     """Budget rows that are not bank transactions."""
     entries = list(reversed(budget_edits.adjustments()))
     ui.note("A gift toward a trip, or spending the bank does not show. Money out is positive, money back negative. Counts on this page only.")
-    event = ui.table("adjustments", [ui.col("date", "Date", 88), ui.col("text", "Description", None, min=130), ui.col("cat", "Budget line", 116), ui.col("amount", "Amount", 84, "r"),
-                                     ui.col("who", "Person", 90), ui.col("note", "Note", 110), ui.col("x", "", 66, "r", kind="acts", sort=False)],
+    event = ui.table("adjustments", [ui.col("date", "Date", 96), ui.col("text", "Description", None, min=130), ui.col("cat", "Budget line", 116), ui.col("amount", "Amount", 84, "r"),
+                                     ui.col("who", "Person", 90), ui.col("note", "Note", 102), ui.col("x", "", 66, "r", kind="acts", sort=False)],
                      [{"id": e["id"], "name": e["set"]["description"], "c": {
                          "date": e["set"]["date"], "text": e["set"]["description"], "cat": category_name(e["set"]["budget_category"]), "amount": ui.cell(f"{e['set']['amount']:+,.2f}", s=e["set"]["amount"]),
                          "who": e["set"].get("person") or "Shared", "note": e.get("note") or "", "x": [{"id": "revoke", "v": "Revoke", "t": "bad"}]}} for e in entries],
