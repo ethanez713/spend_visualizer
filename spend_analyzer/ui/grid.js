@@ -61,7 +61,7 @@ function drawCell(cell, column, row, send) {
     return h("span", {class: "choose"}, list);
   }
   if (column.kind === "note") {
-    return h("input", {class: "note", value: cell || "", placeholder: "add", "aria-label": `${column.t}, ${row.name || ""}`,
+    return h("input", {class: "note", value: cell || "", title: cell || null, placeholder: "add", "aria-label": `${column.t}, ${row.name || ""}`,
       onclick: event => event.stopPropagation(),
       onkeydown: event => { event.stopPropagation(); if (event.key === "Enter") event.target.blur(); },
       onchange: event => send({type: "edit", id: row.id, col: column.k, value: event.target.value})});
@@ -87,6 +87,16 @@ function sorted(rows, sort) {
     const x = sortValue(a.c[sort.k]), y = sortValue(b.c[sort.k]);
     return (typeof x === typeof y ? (x < y ? -1 : x > y ? 1 : 0) : typeof x === "number" ? -1 : 1) * sign;
   });
+}
+
+const measure = document.createElement("canvas").getContext("2d");
+
+/* A cut-off number reads as another number, so a column of them is as wide as its longest. */
+function fitNumbers(column, cells, font) {
+  if (!column.w || column.a !== "r" || column.kind) return column;
+  measure.font = font;
+  const texts = cells.map(cell => String((cell && typeof cell === "object" ? cell.v : cell) ?? ""));
+  return {...column, w: Math.max(column.w, ...texts.map(text => Math.ceil(measure.measureText(text).width) + 20))};
 }
 
 export default function ({parentElement, data, setTriggerValue}) {
@@ -160,10 +170,12 @@ export default function ({parentElement, data, setTriggerValue}) {
     const top = root.querySelector(".scroll")?.scrollTop || 0, left = root.querySelector(".scroll")?.scrollLeft || 0;
     const shown = serverSort ? data.rows : sorted(data.rows, kept.sort);
     const ids = data.rows.map(row => row.id);
-    const least = data.columns.reduce((sum, column) => sum + (column.w || column.min || 110), data.check ? 34 : 0);
+    const cells = [...data.rows, ...(data.total ? [{c: data.total}] : [])];
+    const columns = data.columns.map(column => fitNumbers(column, cells.map(row => row.c[column.k]), `700 13px ${getComputedStyle(root).fontFamily}`));
+    const least = columns.reduce((sum, column) => sum + (column.w || column.min || 110), data.check ? 34 : 0);
     const table = h("table", {style: `min-width:${least}px;--rh:${data.rh || 29}px`, "aria-label": data.label},
       h("colgroup", {}, data.check ? h("col", {style: "width:34px"}) : null,
-        data.columns.map(column => h("col", {style: column.w ? `width:${column.w}px` : null}))),
+        columns.map(column => h("col", {style: column.w ? `width:${column.w}px` : null}))),
       h("thead", {}, h("tr", {}, data.check ? h("th", {class: "tickcell"}, ids.length ? tick(ids, "Select all") : null) : null,
         data.columns.map(header))),
       h("tbody", {}, shown.map(row => line(row, false))),
