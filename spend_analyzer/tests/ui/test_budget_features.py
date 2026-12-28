@@ -6,7 +6,7 @@ import config_io
 from config_io import COMPLETE_MONTHS, MONTHS_WITH_DATA, Budget, Offset, Project
 
 from periods import add_months
-from tests.ui._harness import widget
+from tests.ui._harness import rows, says, shown, widget
 
 
 def _no_history(monkeypatch, tmp_path):
@@ -31,7 +31,7 @@ def test_given_offset_without_rows_when_budget_opens_then_a_note_names_it(
 
     at = boot_app("Budget")
 
-    assert any("No Such Source" in info.value for info in at.info)
+    assert says(at, "No Such Source")
 
 
 def test_given_projects_configured_when_budget_opens_then_the_panel_and_grid_render(
@@ -40,8 +40,8 @@ def test_given_projects_configured_when_budget_opens_then_the_panel_and_grid_ren
 
     at = boot_app("Budget")
 
-    assert "Projects" in [h.value for h in at.subheader]
-    assert "Monthly grid" in [e.label for e in at.expander]
+    assert "project:Remodel" in rows(at, "budget_projects")
+    assert rows(at, "budget_grid")
 
 
 def _with_converter_ledger(monkeypatch, tmp_path, **settings) -> None:
@@ -63,7 +63,7 @@ def test_given_offset_toggle_off_when_budget_rerenders_in_either_source_then_sou
         widget(at.radio, key="budget_source").set_value(source).run()
         assert not at.exception
         widget(at.toggle, key="budget_offsets").set_value(False).run()
-        assert not at.exception and not any("Venmo - Income" in repr(d.value) for d in at.dataframe)
+        assert not at.exception and "Venmo - Income" not in repr([shown(at, k) for k in ("budget_pick", "budget_grid", "budget_stack")])
         widget(at.toggle, key="budget_offsets").set_value(True).run()
         assert not at.exception
 
@@ -75,7 +75,6 @@ def test_given_months_with_data_configured_when_budget_opens_then_that_mode_is_s
     at = boot_app("Budget")
 
     assert widget(at.radio, key="budget_averaging").value == MONTHS_WITH_DATA
-    assert any("months that have spending" in c.value for c in at.caption)
 
 
 def test_given_default_config_when_budget_opens_then_complete_months_is_selected(
@@ -103,10 +102,6 @@ def _imported_history(monkeypatch, tmp_path, cube_df):
     monkeypatch.setattr(legacy, "GOALS", goals)
 
 
-def _budget_table(at):
-    return next(df.value for df in at.dataframe if "% of Goal" in df.value.columns)
-
-
 def _model_source(boot_app):
     """The Budget page on the budget model; the choice exists only beside a converter ledger."""
     at = boot_app("Budget")
@@ -123,8 +118,9 @@ def test_given_imported_history_when_budget_opens_then_the_note_and_history_pane
 
     at = _model_source(boot_app)
 
-    assert any("imported sheet history" in c.value for c in at.caption)
-    assert "History by year" in [e.label for e in at.expander]
+    assert says(at, "imported")
+    widget(at.segmented_control, key="budget_table").set_value("Years").run()
+    assert not at.exception and "Wedding" in rows(at, "budget_years")
 
 
 def test_given_imported_months_when_default_period_reaches_back_then_they_count_in_the_table(
@@ -133,8 +129,7 @@ def test_given_imported_months_when_default_period_reaches_back_then_they_count_
 
     at = _model_source(boot_app)
 
-    grid = next(df.value for df in at.dataframe if "Annualized" in df.value.columns)
-    assert "Wedding" in grid.index
+    assert "Wedding" in rows(at, "budget_grid")
 
 
 def test_given_the_converter_ledger_selected_when_history_is_imported_then_it_is_not_mixed_in(
@@ -145,4 +140,4 @@ def test_given_the_converter_ledger_selected_when_history_is_imported_then_it_is
     at = boot_app("Budget")
     assert widget(at.radio, key="budget_source").value == "Converter ledger"
 
-    assert "Wedding" not in _budget_table(at).index
+    assert "Wedding" not in rows(at, "budget_pick")

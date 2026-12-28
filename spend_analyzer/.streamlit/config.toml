@@ -15,15 +15,15 @@ address = "127.0.0.1"
 # Serves ./static (the self-hosted webfonts), so no font is loaded from a CDN.
 enableStaticServing = true
 
-# What Streamlit's own widgets and canvas tables take from the design system;
-# everything else is mapped in theme.py. Both themes are defined, so the viewer's
-# light/dark setting (or the OS preference) picks between them.
+# What Streamlit's own widgets take from the design tokens in theme.py. Both themes are
+# defined, so the viewer's light/dark setting (or the OS preference) picks between them.
 [theme]
-font = "'Instrument Sans', 'Helvetica Neue', Arial, sans-serif"
+font = "Geist, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
 headingFont = "Piazzolla, Georgia, 'Times New Roman', serif"
-codeFont = "'IBM Plex Mono', ui-monospace, Menlo, monospace"
-baseRadius = "7px"
-buttonRadius = "7px"
+codeFont = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+baseFontSize = 16
+baseRadius = "6px"
+buttonRadius = "6px"
 showSidebarBorder = true
 
 [[theme.fontFaces]]
@@ -32,46 +32,30 @@ url = "app/static/fonts/Piazzolla-400-700.woff2"
 weight = "400 700"
 
 [[theme.fontFaces]]
-family = "Instrument Sans"
-url = "app/static/fonts/InstrumentSans-400-700.woff2"
-weight = "400 700"
-
-[[theme.fontFaces]]
-family = "IBM Plex Mono"
-url = "app/static/fonts/IBMPlexMono-400.woff2"
-weight = 400
-
-[[theme.fontFaces]]
-family = "IBM Plex Mono"
-url = "app/static/fonts/IBMPlexMono-500.woff2"
-weight = 500
+family = "Geist"
+url = "app/static/fonts/Geist-100-900.woff2"
+weight = "100 900"
 
 [theme.light]
-primaryColor = "#DD7A32"
-backgroundColor = "#F8F6F1"
-secondaryBackgroundColor = "#F1EDE5"
-textColor = "#3E3830"
-borderColor = "#D8D1C5"
-dataframeBorderColor = "#E8E2D8"
-dataframeHeaderBackgroundColor = "#F1EDE5"
-linkColor = "#944A17"
-codeBackgroundColor = "#F1EDE5"
+primaryColor = "#2540C4"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F4F6"
+textColor = "#17181C"
+borderColor = "#E3E4E8"
+linkColor = "#2540C4"
+codeBackgroundColor = "#F3F4F6"
 
 [theme.dark]
-primaryColor = "#DD7A32"
-backgroundColor = "#15130E"
-secondaryBackgroundColor = "#2B271F"
-textColor = "#D6D0C5"
-borderColor = "#504A3F"
-dataframeBorderColor = "#3A352C"
-dataframeHeaderBackgroundColor = "#2B271F"
-linkColor = "#F6C08B"
-codeBackgroundColor = "#2B271F"
+primaryColor = "#8EA2FF"
+backgroundColor = "#101116"
+secondaryBackgroundColor = "#1C1E25"
+textColor = "#F0F1F4"
+borderColor = "#292B33"
+linkColor = "#8EA2FF"
+codeBackgroundColor = "#1C1E25"
 
 [theme.light.sidebar]
-backgroundColor = "#F1EDE5"
-secondaryBackgroundColor = "#FDFCF9"
+backgroundColor = "#FFFFFF"
 
 [theme.dark.sidebar]
-backgroundColor = "#0E0C09"
-secondaryBackgroundColor = "#2B271F"
+backgroundColor = "#101116"

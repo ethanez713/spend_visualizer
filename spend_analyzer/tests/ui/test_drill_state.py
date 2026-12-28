@@ -1,9 +1,8 @@
 """Drill (wheel_root) state: breadcrumb/zoom navigation and its crash guards.
 
-A real chart click cannot be simulated (streamlit-plotly-events is a custom
-component, outside AppTest's reach) — the click→path mapping is unit-tested in
-tests/test_drilldown.py. Here we set ``wheel_root`` directly, which is exactly
-the state a click produces, and test everything downstream of it.
+The path behind each part of the chart is unit-tested in tests/test_drilldown.py. Here
+``wheel_root`` is mostly set directly, which is exactly the state a press produces, and
+everything downstream of it is tested.
 """
 import pytest
 
@@ -11,7 +10,9 @@ from cube import CATEGORY_LEVELS
 from page_nav import NAV_KEY
 from views.spending import BUDGET_KEY, PERIOD_KEY, ROOT_KEY
 
-from tests.ui._harness import go, texts, widget
+from viz import category_name
+
+from tests.ui._harness import data, go, says, send, texts, widget
 
 
 def _top_full_path(cube_df) -> list:
@@ -23,19 +24,44 @@ def _top_full_path(cube_df) -> list:
     return [r[c] for c in CATEGORY_LEVELS]
 
 
+def _listed(at) -> int:
+    """How many charges the list's header says it holds."""
+    header = [t for t in texts(at) if t.startswith('<div class="pnote">')][-1]
+    return int(header.split("<span>")[-1].split(",")[0].split(" ")[0].replace(",", ""))
+
+
+def _as_treemap(at) -> None:
+    widget(at.segmented_control, key="spend_as").set_value("Treemap").run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+
+
+def _narrowed_to(at) -> list[str]:
+    return [b.label for b in at.button if (b.key or "").startswith("chip_")]
+
+
+def test_given_the_treemap_when_a_part_is_pressed_then_the_drill_moves_into_it(at):
+    _as_treemap(at)
+    nodes = data(at, "spend_hierarchy")["nodes"]
+    top = next(n for n in nodes if n["parent"] is None)
+    send(at, "spend_hierarchy", type="pick", id=top["id"])
+    assert len(at.session_state[ROOT_KEY]) == 1
+
+
 def test_given_drilled_root_when_rendered_then_breadcrumb_and_detail_follow(at, cube_df):
     path = _top_full_path(cube_df)[:2]
+    _as_treemap(at)
     at.session_state[ROOT_KEY] = path
     at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
     crumbs = [b.label for b in at.button if (b.key or "").startswith("crumb_")]
-    assert crumbs[0] == "All" and str(path[1]) in crumbs[2], crumbs
-    assert any(f"{path[0]} › {path[1]}" in t for t in texts(at)), \
-        "transaction detail does not follow the drill root"
+    assert crumbs[0] == "All" and category_name(path[1]) in crumbs[2], crumbs
+    expected = cube_df[(cube_df["flow"] == "spend") & (cube_df["tier0"] == path[0]) & (cube_df["tier1"] == path[1])]
+    assert _listed(at) == len(expected), "the list does not follow the drill root"
 
 
 def test_given_drilled_root_when_zoom_out_clicked_then_root_pops_one_level(at, cube_df):
     path = _top_full_path(cube_df)[:2]
+    _as_treemap(at)
     at.session_state[ROOT_KEY] = path
     at.run()
     widget(at.button, label="Zoom out").click()
@@ -46,22 +72,20 @@ def test_given_drilled_root_when_zoom_out_clicked_then_root_pops_one_level(at, c
 def test_given_deepest_drill_when_rendered_then_no_degenerate_chart_crash(at, cube_df):
     # Regression: a full-depth root used to build a single-node chart that
     # crashed the component and snapped the drill back to the top.
+    _as_treemap(at)
     at.session_state[ROOT_KEY] = _top_full_path(cube_df)
     at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    assert any("Deepest level reached" in t for t in texts(at))
+    assert says(at, "This is the deepest level")
 
 
 def test_given_stale_root_when_rendered_then_root_resets_to_top(at):
     # e.g. a recategorize run renamed the category a previous session drilled into
+    _as_treemap(at)
     at.session_state[ROOT_KEY] = ["NO_SUCH_TIER0", "NO_SUCH_TIER1"]
     at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
     assert at.session_state[ROOT_KEY] == []
-
-
-def _list_caption(at) -> str:
-    return next(t for t in texts(at) if " transactions · " in t or " transaction · " in t)
 
 
 def test_given_a_focus_and_a_search_when_rendered_then_the_list_is_their_intersection(at, cube_df):
@@ -72,16 +96,12 @@ def test_given_a_focus_and_a_search_when_rendered_then_the_list_is_their_interse
     at.session_state[ROOT_KEY] = path
     at.run()
 
+    without_search = _listed(at)
     widget(at.text_input, key="txn_search").set_value(merchant).run()
 
     assert not at.exception, [str(e.value) for e in at.exception]
-    assert f"{path[0]} › {path[1]}" in _list_caption(at)
     assert "chip_txn_search" in [b.key for b in at.button]
-    plain_list = [t for t in texts(at) if " — " in t and " transaction" in t][0]
-    with_filter = int(plain_list.split(" — ")[1].split(" ")[0].replace(",", ""))
-    widget(at.text_input, key="txn_search").set_value("").run()
-    without_filter = int(_list_caption(at).split(" — ")[1].split(" ")[0].replace(",", ""))
-    assert 0 < with_filter <= without_filter
+    assert 0 < _listed(at) <= without_search
 
 
 def test_given_a_search_chip_when_pressed_then_the_search_clears_and_the_focus_stays(at, cube_df):
@@ -112,14 +132,14 @@ def test_given_a_pending_nav_when_spending_opens_then_focus_and_period_apply_and
 
     assert NAV_KEY not in at.session_state
     assert at.session_state[ROOT_KEY] == path
-    assert any(b.label == "Period: A month ×" for b in at.button)
+    assert any("A month" in label for label in _narrowed_to(at))
 
     at.run()
-    assert any(b.label == "Period: A month ×" for b in at.button)
+    assert any("A month" in label for label in _narrowed_to(at))
 
     widget(at.button, key=f"chip_{PERIOD_KEY}").click()
     at.run()
-    assert not any(b.label == "Period: A month ×" for b in at.button)
+    assert not any("A month" in label for label in _narrowed_to(at))
     assert at.session_state[ROOT_KEY] == path
 
 
@@ -131,7 +151,7 @@ def test_given_a_budget_filter_nav_when_spending_opens_then_only_that_category_i
     at.session_state[NAV_KEY] = _nav(filters={"search": "", "budget_cat": category})
     go(at, "Spending")
 
-    assert any(b.label == f"Budget: {category} ×" for b in at.button)
+    assert f"chip_{BUDGET_KEY}" in [b.key for b in at.button]
     assert at.session_state[BUDGET_KEY] == category
     widget(at.button, key=f"chip_{BUDGET_KEY}").click()
     at.run()
@@ -151,5 +171,5 @@ def test_given_a_subcategory_filter_when_spending_opens_then_exactly_its_rows_ar
                                      period=(rows["date_resolved"].min(), rows["date_resolved"].max(), "all"))
     go(at, "Spending")
 
-    assert int(_list_caption(at).split(" — ")[1].split(" ")[0].replace(",", "")) == (rows["tier2"] == value).sum()
-    assert any(b.label == f"{value} ×" for b in at.button)
+    assert _listed(at) == (rows["tier2"] == value).sum()
+    assert any(category_name(value) in label for label in _narrowed_to(at))

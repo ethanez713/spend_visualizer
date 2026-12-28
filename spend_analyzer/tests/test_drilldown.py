@@ -9,7 +9,7 @@ sector's click path selects a non-empty slice — exercised with underscore-bear
 import pandas as pd
 
 from cube import CATEGORY_LEVELS
-from views.spending import _build_hierarchy_fig, _clicked_path, _drill_filter, _nothing_visible_under
+from views.spending import _drill_filter, _nothing_visible_under, hierarchy_nodes
 
 _ROWS = pd.DataFrame([
     {"tier0": "Discretionary", "tier1": "Dining Out", "tier2": "Coffee",
@@ -24,20 +24,26 @@ _ROWS = pd.DataFrame([
 
 
 def test_every_sector_click_resolves_to_a_nonempty_slice():
-    fig, abs_nodes = _build_hierarchy_fig(_ROWS, CATEGORY_LEVELS, [], treemap=False)
-    assert any(len(p) == len(CATEGORY_LEVELS) for p in abs_nodes), "no merchant-depth leaf"
-    for i, path in enumerate(abs_nodes):
-        target = _clicked_path([{"curveNumber": 0, "pointNumber": i}], abs_nodes)
-        assert target == path
-        assert not _drill_filter(_ROWS, target).empty, f"sector {i} {target} filtered to nothing"
+    nodes, paths = hierarchy_nodes(_ROWS, CATEGORY_LEVELS, [])
+    assert any(len(p) == len(CATEGORY_LEVELS) for p in paths), "no merchant-depth leaf"
+    for node in nodes:
+        path = paths[int(node["id"])]
+        assert not _drill_filter(_ROWS, path).empty, f"{node} {path} filtered to nothing"
+
+
+def test_every_parent_is_the_sum_of_its_children():
+    nodes, _ = hierarchy_nodes(_ROWS, CATEGORY_LEVELS, [])
+    for node in nodes:
+        children = [n["value"] for n in nodes if n["parent"] == node["id"]]
+        assert not children or abs(sum(children) - node["value"]) < 0.01
 
 
 def test_atom_sector_labels_are_humanized_even_though_state_is_raw():
-    fig, abs_nodes = _build_hierarchy_fig(_ROWS, CATEGORY_LEVELS, [], treemap=False)
-    # the drill state (abs_nodes) keeps the raw underscore code...
-    assert any(p[-1] == "FOOD_AND_DRINK_COFFEE" for p in abs_nodes if len(p) == 4)
+    nodes, paths = hierarchy_nodes(_ROWS, CATEGORY_LEVELS, [])
+    # the drill state keeps the raw underscore code...
+    assert any(p[-1] == "FOOD_AND_DRINK_COFFEE" for p in paths if len(p) == 4)
     # ...while the visible label for that sector is humanized
-    labels = list(fig.data[0].labels)
+    labels = [n["label"] for n in nodes]
     assert "Food and drink coffee" in labels
     assert "FOOD_AND_DRINK_COFFEE" not in labels
 

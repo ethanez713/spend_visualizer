@@ -1,40 +1,48 @@
 """The hide/unhide flow: view-layer only, totals exclude hidden, fully reversible."""
+import pytest
+
 import state
-from viz import money
-
-from tests.ui._harness import metric, spend_table, texts, widget
-
-
-def _hide_rule(value):
-    return {"dim": "tier1", "value": value, "label": str(value)}
+from tests.ui._harness import amount, figure, go, press, rows, send, value
+from viz import usd
 
 
-def test_given_top_category_hidden_when_rerun_then_total_excludes_it(at):
-    table = spend_table(at)
-    top, amt = table.index[0], float(table["Actual"].iloc[0])
-    full = float(table["Actual"].sum())
-    at.session_state[state.HIDDEN_KEY] = [_hide_rule(top)]
-    at.run()
-    assert not at.exception, [str(e.value) for e in at.exception]
-    assert metric(at, "Total") == money(full - amt)
-    assert any(str(top) in t for t in texts(at)), "sidebar hidden-rule row missing"
+def _categories(at) -> dict[str, float]:
+    return {i: amount(c["total"]) for i, c in rows(at, "spend_grid_tier1").items()}
 
 
-def test_given_hidden_category_when_sidebar_unhide_clicked_then_total_restored(at):
-    table = spend_table(at)
-    top, full = table.index[0], float(table["Actual"].sum())
-    at.session_state[state.HIDDEN_KEY] = [_hide_rule(top)]
-    at.run()
-    widget(at.button, key=f"unhide_tier1_{top}").click()
-    at.run()
+def _total(at) -> str:
+    return figure(at, "spend_figures", "Total")
+
+
+@pytest.fixture
+def top(at):
+    """Hide the largest category the way a person does: tick it, then the button."""
+    before = _categories(at)
+    name = max(before, key=before.get)
+    send(at, "spend_grid_tier1", type="check", ids=[name], seq=1)
+    press(at, "hidebtn_tier1")
+    return name, before
+
+
+def test_given_top_category_hidden_when_rerun_then_total_excludes_it(at, top):
+    name, before = top
+    assert _total(at) == usd(sum(before.values()) - before[name])
+    assert value(rows(at, "spend_grid_tier1")[name]["share"]) == "hidden"
+
+
+def test_given_hidden_category_when_shown_again_in_settings_then_total_restored(at, top):
+    go(at, "Settings")
+    send(at, "set_hidden", type="act", id="0", act="show")
     assert at.session_state[state.HIDDEN_KEY] == []
-    assert metric(at, "Total") == money(full)
+    go(at, "Spending")
+    assert _total(at) == usd(sum(top[1].values()))
 
 
 def test_given_multiple_hidden_when_show_all_clicked_then_all_restored(at):
-    table = spend_table(at)
-    at.session_state[state.HIDDEN_KEY] = [_hide_rule(v) for v in table.index[:2]]
-    at.run()
-    widget(at.button, label="Show all").click()
-    at.run()
+    names = list(_categories(at))[:2]
+    send(at, "spend_grid_tier1", type="check", ids=names, seq=1)
+    press(at, "hidebtn_tier1")
+    assert len(at.session_state[state.HIDDEN_KEY]) == 2
+    go(at, "Settings")
+    press(at, "clear_hidden")
     assert at.session_state[state.HIDDEN_KEY] == []

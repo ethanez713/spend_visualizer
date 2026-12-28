@@ -1,11 +1,13 @@
-"""Shared presentation helpers: formatting, heatmaps, safe export."""
+"""Shared presentation helpers: formatting and safe export."""
 from __future__ import annotations
 
+import functools
 import hashlib
+from datetime import date
 
 import pandas as pd
 
-import theme
+import settings
 
 
 def money(x: float) -> str:
@@ -27,6 +29,60 @@ def plural(n: int, noun: str) -> str:
 
 def money_cents(x: float) -> str:
     return f"{'−' if x < 0 else ''}${abs(x):,.2f}"
+
+
+def num(x) -> str:
+    """A total without its sign of currency, for a table column: whole dollars unless the
+    household asked for cents."""
+    if x is None or x != x:
+        return "\u2013"
+    places = 2 if settings.get("cents") else 0
+    text = f"{abs(x):,.{places}f}"
+    return f"\u2212{text}" if x < 0 and float(text.replace(",", "")) else text
+
+
+def usd(x) -> str:
+    text = num(x)
+    return text if text == "\u2013" else f"\u2212${text[1:]}" if text.startswith("\u2212") else f"${text}"
+
+
+def signed(x: float, unit: str = "") -> str:
+    text = num(abs(x))
+    return text if not float(text.replace(",", "")) else f"{'\u2212' if x < 0 else '+'}{unit}{text}"
+
+
+def pct(x) -> str:
+    return "\u2013" if x is None or x != x else f"{x:,.0f}%".replace("-", "\u2212")
+
+
+def short_day(iso, newest: date) -> str:
+    """`8 Mar`, with the year once it could be mistaken for the current one's."""
+    if not isinstance(iso, str) or not iso:
+        return "\u2013"
+    d = date.fromisoformat(iso[:10])
+    return f"{d:%-d %b}" if abs((newest - d).days) < 330 else f"{d:%-d %b %Y}"
+
+
+def first_names(people) -> dict[str, str]:
+    """What to call each person in a narrow place: the first name, unless two share one."""
+    first = {str(p): str(p).split(" ")[0] for p in people}
+    shared = [n for n in first.values() if list(first.values()).count(n) > 1]
+    return {p: p if n in shared else n for p, n in first.items()}
+
+
+@functools.cache
+def _taxonomy_names() -> frozenset[str]:
+    from taxonomy import load_taxonomy
+    return frozenset(str(spec[t]) for spec in load_taxonomy().atoms.values() for t in ("tier1", "tier2") if spec.get(t))
+
+
+def category_name(name) -> str:
+    """The built-in categories in sentence case; one the household named is left as written."""
+    text = str(name)
+    if text not in _taxonomy_names():
+        return text
+    first, *rest = text.split(" ")
+    return " ".join([first, *(w.lower() if w[1:].islower() else w for w in rest)])
 
 
 def net_amount(rows: pd.DataFrame) -> float:
@@ -61,15 +117,6 @@ def rows_key(prefix: str, *columns) -> str:
     by row position, so a table whose rows change under one key hands them to other rows."""
     shown = "\x1e".join("\x1f".join(map(str, column)) for column in columns)
     return f"{prefix}_{hashlib.sha1(shown.encode()).hexdigest()[:12]}"
-
-
-_ROW_PX = 35
-
-
-def table_height(n_rows: int, max_rows: int = 30) -> int:
-    """Pixel height that shows every row of an st.dataframe up to `max_rows`, so a
-    short table is never cut off above empty page."""
-    return _ROW_PX * (min(n_rows, max_rows) + 1) + 3
 
 
 def humanize_atom(s: str | None) -> str:
@@ -131,77 +178,6 @@ def blank_if_missing(v):
     if isinstance(v, str) and v.strip().lower() in ("none", "nan", ""):
         return ""
     return v
-
-
-def _sequential_scale(series: pd.Series) -> list[str]:
-    """Deeper fill = larger value."""
-    vals = pd.to_numeric(series, errors="coerce")
-    lo, hi = vals.min(), vals.max()
-    span = (hi - lo) or 1.0
-    return ["" if pd.isna(v)
-            else f"background-color: {theme.sequential((v - lo) / span)}; {theme.CELL_TEXT}"
-            for v in vals]
-
-
-def _diverging_scale(series: pd.Series, midpoint: float, sign: int = 1) -> list[str]:
-    """Jade on the good side of the midpoint, hazard on the bad side. `sign` is 1
-    where above the midpoint is bad (spend over budget), -1 where it is good (net)."""
-    vals = pd.to_numeric(series, errors="coerce")
-    hi = max(abs(vals.max() - midpoint), abs(vals.min() - midpoint)) or 1.0
-    return ["" if pd.isna(v)
-            else f"background-color: {theme.diverging(sign * (v - midpoint) / hi)}; {theme.CELL_TEXT}"
-            for v in vals]
-
-
-def style_table(
-    df: pd.DataFrame,
-    *,
-    money_cols: list[str] | None = None,
-    int_cols: list[str] | None = None,
-    pct_cols: list[str] | None = None,
-    heat_cols: list[str] | None = None,
-    diverging: dict[str, float] | None = None,
-    higher_is_better: list[str] | None = None,
-    grey_rows: pd.Series | None = None,
-):
-    """One styler for every table: typed formatting + sequential / diverging heatmaps.
-
-    money_cols  -> $ formatted     int_cols -> plain integers (NOT $)
-    pct_cols    -> 0% formatted     heat_cols -> sequential magnitude fill
-    diverging   -> {col: midpoint}  over(>mid)/under(<mid); columns also listed in
-                   higher_is_better flip, so above the midpoint reads as good
-    grey_rows   -> boolean Series; True rows rendered greyed (hidden indicator)
-    """
-    money_cols = money_cols or []
-    int_cols = int_cols or []
-    pct_cols = pct_cols or []
-    heat_cols = heat_cols or []
-    diverging = diverging or {}
-
-    fmt: dict = {}
-    for c in df.columns:
-        if c in money_cols:
-            fmt[c] = lambda v: money(v) if pd.notna(v) else "—"
-        elif c in pct_cols:
-            fmt[c] = lambda v: f"{v:,.0f}%".replace("-", "−") if pd.notna(v) else "—"
-        elif c in int_cols:
-            fmt[c] = lambda v: f"{int(v):,}" if pd.notna(v) else "—"
-
-    styler = df.style.format(fmt, na_rep="—")
-    for c in heat_cols:
-        if c in df.columns:
-            styler = styler.apply(_sequential_scale, subset=[c])
-    for c, mid in diverging.items():
-        if c in df.columns:
-            sign = -1 if c in (higher_is_better or []) else 1
-            styler = styler.apply(lambda s, m=mid, g=sign: _diverging_scale(s, m, g), subset=[c])
-    if grey_rows is not None and grey_rows.any():
-        def _grey(row):
-            if grey_rows.get(row.name, False):
-                return [theme.HIDDEN_ROW] * len(row)
-            return [""] * len(row)
-        styler = styler.apply(_grey, axis=1)
-    return styler
 
 
 _INJECTION_PREFIXES = ("=", "+", "-", "@", "\t", "\r")

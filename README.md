@@ -96,6 +96,7 @@ one misread sign convention, and is why it only ever flags.
 
 MIT. Copyright (c) 2026 Ethan Zhou. See [LICENSE](LICENSE).
 
-IBM Plex Mono, Instrument Sans and Piazzolla, the fonts in
+Geist and Piazzolla, the fonts in
 `spend_analyzer/static/fonts/`, are under the SIL Open Font License 1.1. Their
-license texts are in `THIRD_PARTY_LICENSES/`.
+license texts, and the ISC license of the Lucide icons in `spend_analyzer/ui/icons.py`,
+are in `THIRD_PARTY_LICENSES/`.

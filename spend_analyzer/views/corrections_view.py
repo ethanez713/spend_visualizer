@@ -1,36 +1,40 @@
-"""Overrides tab: the authoritative manual intents first, the triage notes demoted.
+"""Overrides: what the household decided, and the way to take it back.
 
-Two very different things live here, in deliberate visual order:
-1. **My overrides** — the transformer's manual-edit intents: sticky, replayed on
-   every categorize run, the highest categorization authority. This is the "real"
-   fix path.
-2. **Triage notes** — the report-only corrections queue: never changes anything;
-   a note-to-self for later upstream/taxonomy work.
+Category overrides, budget edits and merchant merges are intents in the transformer's log.
+Triage notes are the other kind of thing: a report-only queue that never changes a record.
 """
 from __future__ import annotations
 
-import functools
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
 import budget_edits
 import corrections as corr
 import manual_edits
 import merchant_merge
-from viz import category_pair, md_text, money_cents, plural, sanitize_for_csv, table_height
+import ui
+from ui.bar import Bar
+from ui.dialogs import close, dialog
+from viz import category_name, category_pair, money_cents, plural, sanitize_for_csv
 from views._widgets import all_raw_records, raw_record, save_and_rerun
 
+_SCOPES = {"transaction": "one charge", "merchant": "shop", "description": "phrase"}
+_REVOKE = [{"id": "revoke", "v": "Revoke", "t": "bad"}]
 
-def render() -> None:
-    _render_overrides()
-    st.divider()
-    _render_budget_edits()
-    st.divider()
-    _render_merchant_merges()
-    st.divider()
-    _render_triage_notes()
+
+def render(bar: Bar) -> None:
+    bar.title("Overrides")
+    find = bar.find("ov_find").strip().lower()
+    with st.container(key="content"):
+        err = manual_edits.status()
+        if err:
+            ui.attention("The edit log is not available", err, tone="bad")
+        else:
+            _overrides(find)
+            _budget_edits(find)
+            _merges(find)
+        _triage_notes()
 
 
 @st.cache_data(show_spinner=False)
@@ -39,114 +43,65 @@ def _affected(sig: tuple, edits_mtime: float) -> dict[str, int]:
     return manual_edits.affected_counts(manual_edits.intents())
 
 
-def _render_overrides() -> None:
-    """The manual-edit intents: what I've overridden and what each is doing."""
-    st.subheader("My overrides (manual intents)")
-    err = manual_edits.status()
-    if err:
-        st.caption(f"Intent log unavailable: {err}")
-        return
-    items = manual_edits.intents()
-    st.caption(
-        "Category overrides beat every rule and survive full re-audits; a merchant "
-        "override also covers that merchant's future transactions. Revoking one "
-        "restores the earlier category at once.",
-        help=f"Stored in `{manual_edits.edits_path()}` and replayed by the categorizer "
-             "on every run.")
-    if not items:
-        st.info("No overrides yet. Tick Flag on a transaction in Spending or "
-                "Merchants, then use ‘Override category’.")
-        return
+def _log_table(key: str, title: str, items: list[dict], what: str, describe, covers: dict[str, int], find: str, empty: str) -> None:
+    rows = [{"id": e["id"], "name": _target(e) or "", "c": {
+        "when": str(e["created_at"])[:16].replace("T", " "), "scope": _SCOPES.get(e["scope"], e["scope"]), "target": ui.cell(_target(e) or "", bold=True), "sets": describe(e),
+        "n": f"{covers.get(e['id'], 0):,}", "note": ui.cell(e.get("note", ""), tone="muted"), "by": ui.cell(e.get("source", ""), tone="muted"), "x": _REVOKE}} for e in reversed(items)]
+    shown = [r for r in rows if not find or find in " ".join([r["name"], str(r["c"]["sets"]), str(r["c"]["note"]["v"])]).lower()]
+    with ui.panel(key, title, plural(len(rows), "edit") if len(shown) == len(rows) else f"{len(shown):,} of {len(rows):,}"):
+        event = ui.table(f"{key}_rows", [ui.col("when", "When", 134), ui.col("scope", "Covers", 86), ui.col("target", "What", None, min=190), ui.col("sets", what, 210),
+                                         ui.col("n", "Charges", 72, "r", tip="Charges it applies to today. None means the charge is not in the archive yet."), ui.col("note", "Note", None, min=110), ui.col("by", "From", 84),
+                                         ui.col("x", "", 72, "r", kind="acts", sort=False)], shown, label=title, maxh=360, empty="No match" if rows else empty)
+    if event and event["type"] == "act":
+        save_and_rerun(lambda: manual_edits.revoke(event["id"]), "Revoked. The charges have their earlier value back.")
 
+
+def _overrides(find: str) -> None:
     try:
         mtime = Path(manual_edits.edits_path()).stat().st_mtime
     except OSError:
         mtime = 0.0
-    counts = _affected(manual_edits.archive_sig(), mtime)
-
-    rows = [{
-        "id": it["id"],
-        "when": it["created_at"],
-        "scope": it["scope"],
-        "target": _target(it),
-        "→ category": category_pair(it["set"]["primary"], it["set"]["detailed"]),
-        "rows covered": counts.get(it["id"], 0),
-        "source": it.get("source", ""),
-        "note": it.get("note", ""),
-    } for it in items]
-    st.dataframe(pd.DataFrame(rows).iloc[::-1], width="stretch", hide_index=True,
-                 height=table_height(len(rows), 12),
-                 column_config={"rows covered": st.column_config.NumberColumn(
-                     "rows covered",
-                     help="Archive rows this intent currently applies to "
-                          "(merchant scope keeps growing; 0 = target row not "
-                          "in the archive yet)")})
-    with st.expander(f"Revoke an override · {len(items)}"):
-        st.caption("The row reverts and is re-audited on the next categorize run.")
-        _revoke_list(items, rows)
+    _log_table("ov_category", "Categories you set", manual_edits.intents(), "Category", lambda e: category_pair(e["set"]["primary"], e["set"]["detailed"]),
+               _affected(manual_edits.archive_sig(), mtime), find, "None. Use Fix on a charge.")
 
 
 def _outcome(edit: dict) -> str:
     chosen = edit["set"]
     if chosen.get("budget_category"):
-        return chosen["budget_category"]
-    return "Not budget spending" if chosen.get("exclude") else "(note only)"
+        return category_name(chosen["budget_category"])
+    return "Left out of budget" if chosen.get("exclude") else "Note only"
 
 
-def _render_budget_edits() -> None:
-    """Where the household counts each transaction in the Budget tab."""
-    st.subheader("Budget edits")
-    if manual_edits.status():
-        st.caption("Intent log unavailable.")
-        return
+def _budget_edits(find: str) -> None:
     items = budget_edits.current()
-    st.caption("A budget edit sets the category the Budget tab counts a transaction under, "
-               "leaves it out, or only adds a note. It never changes the Plaid category, and "
-               "revoking one hands the row back to the budget model at once.")
-    if not items:
-        st.info("No budget edits yet. Use ‘Set the budget category…’ under the Spending list.")
-        return
     records = all_raw_records()
     covers = {**manual_edits.affected_counts([e for e in items if e["set"]], records),
-              **manual_edits.affected_counts([e for e in items if not e["set"]], records)}
-    rows = [{"id": e["id"], "when": e["created_at"], "scope": e["scope"], "target": _target(e),
-             "counts as": _outcome(e), "rows covered": covers.get(e["id"], 0),
-             "note": e.get("note", "")} for e in items]
-    st.dataframe(pd.DataFrame(rows).iloc[::-1], width="stretch", hide_index=True,
-                 height=table_height(len(rows), 12))
-    with st.expander(f"Revoke a budget edit · {len(items)}"):
-        for e, row in zip(reversed(items), reversed(rows)):
-            c1, c2 = st.columns([5, 1])
-            c1.write(f"`{e['id']}` · {e['scope']} · **{md_text(row['target'])}** → {md_text(row['counts as'])} · "
-                     f"covers {plural(row['rows covered'], 'row')}"
-                     + (f" — {md_text(e['note'])}" if e.get("note") else ""))
-            if c2.button("Revoke", key=f"revoke_budget_{e['id']}"):
-                save_and_rerun(functools.partial(manual_edits.revoke, e["id"]), "Revoked.")
+              **manual_edits.affected_counts([e for e in items if not e["set"]], records)} if items else {}
+    _log_table("ov_budget", "Budget lines you set", items, "Budget line", _outcome, covers, find, "None. Set one in Review, or from the Spending list.")
 
 
-def _render_merchant_merges() -> None:
-    st.subheader("Merchant merges")
-    if manual_edits.status():
-        st.caption("Intent log unavailable.")
-        return
+def _merges(find: str) -> None:
     entries = merchant_merge.live(merchant_merge.load_entries())
-    if not entries:
-        st.info("No merges yet. Merchants suggests likely duplicates.")
-        return
-    st.caption("Merges only group rows; revoking one splits them apart again at once.")
-    for e in reversed(entries):
-        absorbed, chosen = e["match"]["merchant_id"], e["set"]
-        c1, c2 = st.columns([5, 1])
-        c1.write(f"`{absorbed}` merged into **{md_text(chosen['name'])}**" if "into" in chosen
-                 else f"`{absorbed}` and `{chosen['distinct']}` are not the same")
-        if c2.button("Revoke", key=f"revoke_merge_{e['id']}"):
-            save_and_rerun(functools.partial(manual_edits.revoke, e["id"]), "Revoked.")
+    names = {r["merchant_entity_id"]: r["merchant_name"] for r in all_raw_records() if r.get("merchant_entity_id") and r.get("merchant_name")} if entries else {}
+
+    def called(merchant_id: str) -> str:
+        return str(names.get(merchant_id, merchant_id))
+
+    rows = [{"id": e["id"], "name": called(e["match"]["merchant_id"]), "c": {
+        "one": ui.cell(called(e["match"]["merchant_id"]), bold=True), "is": "merged into" if "into" in e["set"] else "is not the same as",
+        "two": e["set"]["name"] if "into" in e["set"] else called(e["set"]["distinct"]), "x": _REVOKE}} for e in reversed(entries)]
+    rows = [r for r in rows if not find or find in f"{r['name']} {r['c']['two']}".lower()]
+    with ui.panel("ov_merges", "Shops you merged", plural(len(entries), "decision")):
+        event = ui.table("ov_merge_rows", [ui.col("one", "Shop", None, min=160), ui.col("is", "", 140), ui.col("two", "Other shop", None, min=160), ui.col("x", "", 72, "r", kind="acts", sort=False)],
+                         rows, label="Shops merged", maxh=300, empty="No match" if entries else "None. Merchants lists possible duplicates.")
+    if event and event["type"] == "act":
+        save_and_rerun(lambda: manual_edits.revoke(event["id"]), "Revoked.")
 
 
 def _target(it: dict) -> str:
     match = it["match"]
     if it["scope"] == "description":
-        return f"description contains “{match.get('description_contains')}”"
+        return f"description contains {match.get('description_contains')}"
     if match.get("transaction_id"):
         return _describe_transaction(match["transaction_id"])
     return ( (it.get("snapshot") or {}).get("merchant_name")
@@ -155,71 +110,49 @@ def _target(it: dict) -> str:
 
 
 def _describe_transaction(transaction_id: str) -> str:
-    """`2026-01-15 · Corner Cafe · $12.50` rather than an opaque Plaid id."""
+    """`Corner Cafe, $12.50, 2026-01-15` rather than an opaque Plaid id."""
     raw = raw_record(transaction_id)
     if raw is None:
         return transaction_id
     name = raw.get("merchant_name") or raw.get("name") or ""
     day = raw.get("authorized_date") or raw.get("date") or ""
-    return f"{day} · {name} · {money_cents(float(raw.get('amount') or 0))}"
+    return f"{name}, {money_cents(float(raw.get('amount') or 0))}, {day}"
 
 
-def _revoke_list(items: list[dict], rows: list[dict]) -> None:
-    for it, row in zip(reversed(items), reversed(rows)):
-        c1, c2 = st.columns([5, 1])
-        c1.write(f"`{it['id']}` · {it['scope']} · **{md_text(row['target'])}** → "
-                 f"{row['→ category']} · covers {plural(row['rows covered'], 'row')}"
-                 + (f" — {md_text(it['note'])}" if it.get("note") else ""))
-        if c2.button("Revoke", key=f"revoke_{it['id']}"):
-            save_and_rerun(functools.partial(manual_edits.revoke, it["id"]), "Revoked.")
-
-
-def _render_triage_notes() -> None:
-    st.subheader("Triage notes (report only)")
-    st.caption(
-        "Notes filed via ‘Note for triage’ — **nothing here changes records**: "
-        "it's a to-do list for upstream (collector) vs local (taxonomy.yaml) "
-        "work. For an actual category fix, use ‘Override category’ instead."
-    )
+def _triage_notes() -> None:
     items = corr.load_corrections()
-    if not items:
-        st.info("No triage notes.")
-        return
-
-    up = [c for c in items if c["layer"] == "upstream"]
-    local = [c for c in items if c["layer"] == "local"]
-    c1, c2 = st.columns(2)
-    c1.metric("Upstream fixes (collector)", len(up))
-    c2.metric("Local fixes (taxonomy)", len(local))
-
-    df = corr.to_dataframe(items)
-    st.dataframe(df, width="stretch", hide_index=True)
-
-    md = corr.report_markdown(items)
-    e1, e2, e3 = st.columns(3)
-    e1.download_button("Report (Markdown)", md, file_name="corrections_report.md",
-                       mime="text/markdown", width="stretch")
-    e2.download_button("Table (CSV)", sanitize_for_csv(df).to_csv(index=False),
-                       file_name="corrections.csv", mime="text/csv",
-                       width="stretch")
-    with e3.popover("Clear all", width="stretch"):
-        st.caption(f"Deletes all {len(items)} triage notes. This cannot be undone.")
-        if st.button(f"Delete {len(items)} notes", key="clear_notes_confirm"):
-            corr.clear_corrections()
-            st.rerun()
-
-    with st.expander("Preview the copy/paste report"):
-        st.code(md, language="markdown", wrap_lines=True)
-
-    with st.expander(f"Remove a single note · {len(items)}"):
-        _note_list(items)
+    upstream = sum(c["layer"] == "upstream" for c in items)
+    with ui.panel("ov_notes", "Triage notes", f"{upstream:,} for the collector, {len(items) - upstream:,} for the taxonomy; they change nothing by themselves" if items else "") as panel:
+        if items:
+            report = corr.report_markdown(items)
+            if panel.tools.button("Report", key="notes_report"):
+                show_report()
+            panel.tools.download_button("Markdown", report, file_name="corrections_report.md", mime="text/markdown", key="notes_md", type="tertiary", on_click="ignore")
+            panel.tools.download_button("CSV", sanitize_for_csv(corr.to_dataframe(items)).to_csv(index=False), file_name="corrections.csv", mime="text/csv",
+                                        key="notes_csv", type="tertiary", on_click="ignore")
+            if panel.tools.button("Clear all", key="notes_clear", type="tertiary"):
+                clear_notes()
+        event = ui.table("ov_note_rows", [ui.col("when", "When", 134), ui.col("layer", "Fix in", 84), ui.col("what", "What", None, min=170), ui.col("diff", "Change", None, min=200), ui.col("note", "Note", None, min=110),
+                                          ui.col("x", "", 72, "r", kind="acts", sort=False)],
+                         [{"id": c["id"], "name": c["target"].get("label", ""), "c": {
+                             "when": c["created_at"][:16], "layer": "collector" if c["layer"] == "upstream" else "taxonomy", "what": ui.cell(c["target"].get("label", ""), bold=True),
+                             "diff": ", ".join(f"{k.replace('_', ' ')}: {c['original'].get(k) or 'none'} to {c['suggestion'][k]}" for k in c["changed_fields"]), "note": ui.cell(c.get("note", ""), tone="muted"),
+                             "x": [{"id": "delete", "v": "Delete", "t": "bad"}]}} for c in items], label="Triage notes", maxh=300, empty="None")
+    if event and event["type"] == "act":
+        corr.delete_correction(event["id"])
+        st.rerun()
 
 
-def _note_list(items: list[dict]) -> None:
-    for c in items:
-        cols = st.columns([5, 1])
-        diff = ", ".join(f"{k}→{c['suggestion'][k]}" for k in c["changed_fields"])
-        cols[0].write(f"`{c['layer']}` · **{md_text(c['target'].get('label', ''))}** — {md_text(diff)}")
-        if cols[1].button("Delete", key=f"del_{c['id']}"):
-            corr.delete_correction(c["id"])
-            st.rerun()
+@dialog("Triage report", width="large")
+def show_report() -> None:
+    st.code(corr.report_markdown(corr.load_corrections()), language="markdown", wrap_lines=True)
+
+
+@dialog("Clear all triage notes", width="small")
+def clear_notes() -> None:
+    n = len(corr.load_corrections())
+    ui.note(f"Deletes {plural(n, 'note')}. This cannot be undone.")
+    if st.button(f"Delete {plural(n, 'note')}", key="clear_notes_confirm", type="primary"):
+        corr.clear_corrections()
+        close()
+        st.rerun()

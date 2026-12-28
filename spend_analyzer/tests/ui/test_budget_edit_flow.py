@@ -1,12 +1,12 @@
-"""Setting a budget category from the Transactions tab: edits land in the (isolated) intent
-log with the right scope, and the transfers filter finds what nobody has classified."""
+"""Setting a budget line from the Spending list: edits land in the (isolated) intent log with
+the right scope, and the transfers filter finds what nobody has classified."""
 import json
 from datetime import date, timedelta
 
 import pytest
 
 from periods import month_start
-from tests.ui._harness import widget
+from tests.ui._harness import amount, press, rows, send, texts, value, widget
 
 
 def _budget_edits(path):
@@ -26,11 +26,11 @@ def _few_row_merchant(cube_df, *, with_entity_id=False):
 
 
 def _search(boot_app, term):
+    """Spending narrowed to a search, with the form for all its rows open."""
     at = boot_app("Spending")
     widget(at.text_input, key="txn_search").set_value(term)
     at.run()
-    assert not at.exception, [str(e.value) for e in at.exception]
-    return at
+    return press(at, "txn_budget_open")
 
 
 def test_given_a_search_and_a_category_when_applied_to_the_rows_then_one_edit_per_row(
@@ -92,7 +92,7 @@ def test_given_only_a_note_when_applied_then_the_edit_carries_no_category(
 def test_given_the_transfers_toggle_when_on_then_the_view_renders_without_error(boot_app):
     at = boot_app("Spending")
 
-    widget(at.toggle, key="txn_transfers").set_value(True)
+    widget(at.checkbox, key="txn_transfers").set_value(True)
     at.run()
 
     assert not at.exception, [str(e.value) for e in at.exception]
@@ -112,9 +112,9 @@ def test_given_a_budget_edit_when_overrides_opens_then_it_is_listed_and_can_be_r
     edit = _seed_edit(isolate_writes, cube_df, category="Travel", note="trip")
 
     at = boot_app("Overrides")
-    assert "Budget edits" in [h.value for h in at.subheader]
-    widget(at.button, key=f"revoke_budget_{edit['id']}").click()
-    at.run()
+    listed = rows(at, "ov_budget_rows")[edit["id"]]
+    assert value(listed["sets"]) == "Travel" and value(listed["note"]) == "trip"
+    send(at, "ov_budget_rows", type="act", id=edit["id"], act="revoke")
 
     entries = [json.loads(line) for line in isolate_writes.read_text().splitlines()]
     assert any(e.get("action") == "revoke" and e.get("revokes") == edit["id"] for e in entries)
@@ -142,8 +142,8 @@ def _model_source(boot_app):
     return at
 
 
-def _budget_table(at):
-    return next(df.value for df in at.dataframe if "% of Goal" in df.value.columns)
+def _open_adjustments(at):
+    return send(at, "budget_projects", type="pick", id="adjustments")
 
 
 def _seed_adjustment(cube_df):
@@ -162,15 +162,14 @@ def test_given_an_adjustment_when_the_budget_opens_then_it_counts_and_is_listed(
 
     at = _model_source(boot_app)
 
-    assert "Wedding" in _budget_table(at).index
-    assert any("manual adjustment" in c.value for c in at.caption)
-    assert any(e.label.startswith("Manual adjustments") for e in at.expander)
-    widget(at.button, key=f"revoke_adjust_{entry['id']}")
+    assert "Wedding" in rows(at, "budget_pick")
+    assert value(rows(at, "budget_projects")["adjustments"]["name"]) == "Manual adjustments, 1"
+    assert entry["id"] in rows(_open_adjustments(at), "adjustments")
 
 
 def test_given_the_adjustment_form_when_submitted_then_a_budget_adjust_entry_is_logged(
         boot_app, isolate_writes):
-    at = _model_source(boot_app)
+    at = _open_adjustments(_model_source(boot_app))
 
     widget(at.text_input, key="adjust_description").set_value("Gift toward trip")
     widget(at.number_input, key="adjust_amount").set_value(-250.0)
@@ -185,7 +184,7 @@ def test_given_the_adjustment_form_when_submitted_then_a_budget_adjust_entry_is_
 
 def test_given_an_empty_description_when_the_form_is_submitted_then_nothing_is_logged(
         boot_app, isolate_writes):
-    at = _model_source(boot_app)
+    at = _open_adjustments(_model_source(boot_app))
 
     widget(at.number_input, key="adjust_amount").set_value(40.0)
     widget(at.button, key="adjust_submit").click()
@@ -198,10 +197,9 @@ def test_given_an_empty_description_when_the_form_is_submitted_then_nothing_is_l
 def test_given_an_adjustment_when_revoked_then_a_tombstone_is_logged(
         boot_app, isolate_writes, cube_df):
     entry = _seed_adjustment(cube_df)
-    at = _model_source(boot_app)
+    at = _open_adjustments(_model_source(boot_app))
 
-    widget(at.button, key=f"revoke_adjust_{entry['id']}").click()
-    at.run()
+    send(at, "adjustments", type="act", id=entry["id"], act="revoke")
 
     assert any(json.loads(line).get("revokes") == entry["id"]
                for line in isolate_writes.read_text().splitlines())
@@ -209,12 +207,11 @@ def test_given_an_adjustment_when_revoked_then_a_tombstone_is_logged(
 
 def test_given_no_filter_when_transactions_opened_then_bulk_edit_waits_for_one(boot_app):
     at = boot_app("Spending")
-    assert not any("Set the budget category" in e.label for e in at.expander)
-    assert any("to set a budget category in bulk" in c.value for c in at.caption)
+    assert "txn_budget_open" not in [b.key for b in at.button]
 
     widget(at.text_input, key="txn_search").set_value("a").run()
 
-    assert any("Set the budget category" in e.label for e in at.expander)
+    assert "txn_budget_open" in [b.key for b in at.button]
 
 
 def test_given_a_category_with_more_money_back_than_out_when_budget_opens_then_the_total_counts_it(
@@ -227,9 +224,7 @@ def test_given_a_category_with_more_money_back_than_out_when_budget_opens_then_t
 
     at = _model_source(boot_app)
 
-    table = _budget_table(at)
-    average = next(c for c in table.columns if c.endswith("mo Avg"))
-    assert table.loc["Refund pool", average] < 0
+    assert amount(rows(at, "budget_pick")["Refund pool"]["avg"]) < 0
 
 
 def test_given_a_search_when_a_phrase_rule_is_chosen_then_the_archive_wide_count_is_shown(
@@ -239,5 +234,5 @@ def test_given_a_search_when_a_phrase_rule_is_chosen_then_the_archive_wide_count
     at = _search(boot_app, merchant)
     widget(at.radio, key="txn_budget_scope").set_value("description")
     at.run()
-    note = next(c.value for c in at.caption if c.value.startswith("This rule covers"))
-    assert int(note.split()[3].replace(",", "")) >= total
+    note = next(t for t in texts(at) if "The rule covers" in t)
+    assert int(note.split("The rule covers ")[1].split()[0].replace(",", "")) >= total

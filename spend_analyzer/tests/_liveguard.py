@@ -8,6 +8,7 @@ from pathlib import Path
 
 import corrections as corr
 import manual_edits
+import settings
 import state
 from config_io import DATA_ROOT, load_app_config
 
@@ -17,6 +18,7 @@ LIVE_FILES = [Path(p) for p in _cfg.resolved_archive_paths] + [
     Path(manual_edits.edits_path()),
     corr.STORE,
     state.STORE,
+    settings.STORE,
     DATA_ROOT / "logs" / "data_issues.json",
     DATA_ROOT / "sheet_sync" / "settled.jsonl",
 ]

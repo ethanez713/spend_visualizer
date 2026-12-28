@@ -11,14 +11,16 @@ import streamlit as st
 
 import manual_edits
 import merchant_merge
-from viz import category_pair, md_text, money_cents, rule_reason
-from views._widgets import all_raw_records, raw_record, recategorize_form, save_and_rerun
+import ui
+from ui.bar import Bar
+from viz import category_pair, money_cents, plural, rule_reason, short_day
+from views._widgets import all_raw_records, open_fix, raw_record, save_and_rerun
 
 _SOURCES = {"mechanical": "a rule", "llm": "the local model", "claude": "the Claude audit"}
 
 
 def pending(df: pd.DataFrame) -> pd.DataFrame:
-    """Rows carrying a suggestion, largest first. Never filtered by the sidebar:
+    """Rows carrying a suggestion, largest first. Never filtered by the bar:
     a suggestion outside the selected period still needs an answer."""
     if "review_pending" not in df.columns:
         return df.iloc[0:0]
@@ -26,53 +28,57 @@ def pending(df: pd.DataFrame) -> pd.DataFrame:
     return rows.sort_values("abs_amount", ascending=False)
 
 
-def render(df: pd.DataFrame) -> None:
-    err = manual_edits.status()
-    if err:
-        st.caption(f"Review unavailable: {err}")
-        return
-    rows = pending(df)
-    if rows.empty:
-        st.info("Nothing to review. Suggestions appear here when a rule or an audit "
-                "disagrees with a transaction's category.")
-        return
-    st.caption(f"{len(rows)} suggestions, largest first. Each decision applies at once; "
-               "a changed category can be revoked from Overrides.")
-    for _, row in rows.iterrows():
-        _card(row)
-
-
-def _card(row) -> None:
-    tid = str(row["transaction_id"])
-    raw = raw_record(tid)
-    with st.container(border=True):
-        st.markdown(f"**{md_text(row['merchant'])}** · {money_cents(row['display_amount'])} · "
-                    f"{row['date_resolved']}")
-        if row.get("name") and row["name"] != row["merchant"]:
-            st.caption(md_text(row["name"]))
-        source = _SOURCES.get(row["review_source"], row["review_source"] or "the pipeline")
-        st.markdown(f"Now **{category_pair(row['pfc_primary'], row['pfc_detailed'])}**. "
-                    f"Suggested by {source}: "
-                    f"**{category_pair(row['review_primary'], row['review_detailed'])}**"
-                    + (f" — {md_text(rule_reason(row['review_reason']))}" if row["review_reason"] else ""))
-        if raw is None:
-            st.caption("Raw record not found in the archive. Reload data and retry.")
+def render(df: pd.DataFrame, bar: Bar) -> None:
+    bar.title("Suggestions")
+    with st.container(key="content"):
+        err = manual_edits.status()
+        if err:
+            ui.attention("Suggestions are not available", err, tone="bad")
             return
-        has_merchant = bool(raw.get("merchant_entity_id") or raw.get("merchant_name"))
-        whole_merchant = has_merchant and st.checkbox(
-            f"Apply to every transaction from “{md_text(raw.get('merchant_name') or row['merchant'])}”",
-            value=False, key=f"rv_scope_{tid}")
-        c = st.columns([2, 2, 5])
-        if c[0].button("Accept suggestion", key=f"rv_accept_{tid}", type="primary",
-                       width="stretch"):
-            _decide(raw, "merchant" if whole_merchant else "transaction",
-                    row["review_primary"], row["review_detailed"],
-                    f"accepted suggestion from {source}", "Suggestion accepted.")
-        if c[1].button("Keep current", key=f"rv_keep_{tid}", width="stretch"):
-            save_and_rerun(lambda: manual_edits.dismiss(raw, note=f"dismissed suggestion from {source}",
-                                               source="ui-review"), "Kept as it is.")
-        with st.expander("Pick another category"):
-            recategorize_form(row=row, key=f"rv_{tid}")
+        rows = pending(df)
+        if rows.empty:
+            ui.attention("No suggestions", "One appears here when a rule or an audit disagrees with a charge's category.")
+            return
+        with ui.panel("suggestions", "Categories to settle", f"{plural(len(rows), 'charge')}, largest first"):
+            event = ui.table("suggestions_table", [
+                ui.col("name", "Shop", 140), ui.col("amount", "Amount", 86, "r"), ui.col("date", "Date", 60), ui.col("text", "Description", 108),
+                ui.col("now", "Category", 156), ui.col("new", "Suggested", 164), ui.col("by", "By", 108), ui.col("why", "Why", None, min=140),
+                ui.col("x", "", 300, "r", kind="acts", sort=False)],
+                [_line(row, bar) for row in rows.to_dict("records")], label="Suggestions", rh=36)
+        if event and event["type"] == "act":
+            _act(rows[rows["transaction_id"].astype(str) == event["id"]].iloc[0], event["act"])
+
+
+def _source(row) -> str:
+    return _SOURCES.get(row["review_source"], row["review_source"] or "the pipeline")
+
+
+def _line(row: dict, bar: Bar) -> dict:
+    raw = raw_record(row["transaction_id"])
+    gone = raw is None
+    whole = bool(raw and (raw.get("merchant_entity_id") or raw.get("merchant_name")))
+    why = rule_reason(row["review_reason"]) if row["review_reason"] else ""
+    missing = "Not in the archive file. Reload and try again." if gone else ""
+    return {"id": str(row["transaction_id"]), "name": str(row["merchant"]), "c": {
+        "name": ui.cell(row["merchant"], bold=True), "amount": ui.cell(money_cents(row["display_amount"]), s=float(row["display_amount"])),
+        "date": ui.cell(short_day(row["date_resolved"], bar.archive_end), s=row["date_resolved"]), "text": ui.cell(row["name"] or "", tone="muted"),
+        "now": category_pair(row["pfc_primary"], row["pfc_detailed"]), "new": ui.cell(category_pair(row["review_primary"], row["review_detailed"]), tone="accent"),
+        "by": _source(row), "why": ui.cell(why, tone="muted"),
+        "x": [{"id": "one", "v": "Accept", "off": gone, "tip": missing}, {"id": "all", "v": "Accept for shop", "label": f"Accept for every charge from {row['merchant']}", "off": not whole, "tip": missing or ("Every charge from this shop, past and future" if whole else "The bank names no shop here")},
+              {"id": "keep", "v": "Keep", "off": gone, "tip": missing}, {"id": "other", "v": "Other", "off": gone, "tip": missing}]}}
+
+
+def _act(row, act: str) -> None:
+    raw = raw_record(row["transaction_id"])
+    if raw is None:
+        st.toast("Not in the archive file. Reload and try again.")
+    elif act == "other":
+        open_fix(str(row["transaction_id"]))
+    elif act == "keep":
+        save_and_rerun(lambda: manual_edits.dismiss(raw, note=f"dismissed suggestion from {_source(row)}", source="ui-review"), "Kept as it is.")
+    else:
+        _decide(raw, "merchant" if act == "all" else "transaction", row["review_primary"], row["review_detailed"], f"accepted suggestion from {_source(row)}",
+                f"{row['merchant']} is {category_pair(row['review_primary'], row['review_detailed'])}. Revoke it on Overrides.")
 
 
 def _decide(raw: dict, scope: str, primary: str, detailed: str, note: str, done: str) -> None:

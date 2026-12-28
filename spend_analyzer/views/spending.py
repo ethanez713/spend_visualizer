@@ -1,15 +1,9 @@
-"""Spending: one transaction list that the spend table, the hierarchy chart and a search
-all narrow.
+"""Spending: where the money went by month, and the charges behind any part of it.
 
-Interaction model:
-  • ``wheel_root`` is the single focus: a chart click, a table row or a breadcrumb sets it.
-    Other pages open this one on a row's focus, filter or period (see ``page_nav``).
-  • The search, category and amount filters stack on the focus and narrow only the list;
-    the table and chart keep showing the whole of the sidebar's period.
-  • "Spend by" controls only the table. The chart always renders to the deepest level.
-    Click a slice to zoom in (captured via the streamlit-plotly-events component).
-  • Hidden categories are dropped from the chart entirely (shown only as a note
-    underneath) so they never blow a big empty wedge into the diagram.
+``ROOT_KEY`` is the single focus: a table row, a chart part or a breadcrumb sets it, and it
+narrows the list of charges. The list's own filters (find, category, least amount, what is
+still undecided) stack on the focus and leave the table and the chart whole. Other pages
+open this one on a row's focus, filter or period (see ``page_nav``).
 """
 from __future__ import annotations
 
@@ -18,34 +12,39 @@ from datetime import date
 from typing import Any
 
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
-from streamlit_plotly_events import plotly_events
 
 import page_nav
 import state
-from budget_table import known_categories
-from config_io import Budget
-from cube import Cube, GroupingSpec, CATEGORY_LEVELS, CATEGORY_LEVEL_BY_NAME
 import theme
-from periods import averaging_months, covered_from, month_span, previous_period
-from viz import humanize_atom, md_text, money, money_md, net_amount, plural, rows_key, sanitize_for_csv, style_table, table_height
-from views._budget_edit import bulk_panel
-from views._widgets import correction_form, hide_button, transaction_detail
+import ui
+from config_io import Budget
+from cube import CATEGORY_LEVELS, Cube, GroupingSpec
+from periods import add_months, averaging_months, covered_from, month_end, month_span, previous_period
+from ui.bar import Bar, span
+from viz import category_name, humanize_atom, md_text, net_amount, num, pct, plural, sanitize_for_csv, signed, usd
+from views._budget_edit import open_bulk
+from views._charges import DETAIL, charges, order_of
+from views._widgets import open_triage
 
-_LEVEL_LABELS = {
-    "necessity": "Necessity", "tier1": "Category", "tier2": "Subcategory",
-    "atom": "Atom", "merchant": "Merchant",
-}
+GROUPS = {"tier1": "Category", "tier2": "Subcategory", "merchant": "Merchant", "person": "Person",
+          "account_name": "Account", "channel": "Channel", "tier0": "Necessity", "atom": "Code"}
+SHOWN_AS = ["Table", "Treemap", "Wheel"]
 ROOT_KEY = "wheel_root"
-_CHARTS = ["Wheel", "Treemap"]
 PERIOD_KEY = "_spend_period"
 BUDGET_KEY = "_spend_budget"
 LEVEL_KEY = "_spend_level_value"
-_SORTS = {"Newest": ("date_resolved", False), "Oldest": ("date_resolved", True),
-          "Largest": ("abs_amount", False), "Smallest": ("abs_amount", True)}
-_EXPORT_COLS = ["date_resolved", "name", "merchant", "tier1", "tier2", "atom", "flow",
-                "display_amount", "person", "account_name"]
+CELL_KEY = "_spend_cell"
+GRID_KEY = "spend_grid"
+LIST_KEY = "spend_list"
+_SORTS = {"Newest": ("date", True), "Oldest": ("date", False), "Largest": ("amount", True), "Smallest": ("amount", False)}
+_EXPORT_COLS = ["date_resolved", "name", "merchant", "budget_cat", "tier1", "tier2", "atom", "flow",
+                "display_amount", "person", "account_name", "budget_note"]
+# Past this many months the grid's columns are years.
+MAX_MONTH_COLUMNS = 24
+CHART_LEVELS = 3
+# Spending with no budget line, as another page names it.
+NO_LINE = "Not in the budget"
 
 
 def search(rows: pd.DataFrame, text: str) -> pd.DataFrame:
@@ -65,16 +64,9 @@ def unclassified_transfers(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def _disp(col: str, v) -> str:
-    return humanize_atom(v).capitalize() if col == "atom" else str(v)
-
-
-def _level_control() -> tuple[str, str]:
-    options = list(CATEGORY_LEVEL_BY_NAME.keys())
-    level_name = st.selectbox("Spend by", options,
-                              index=options.index(st.session_state.get("_level_name", "tier1")),
-                              format_func=lambda n: _LEVEL_LABELS[n], key="spend_level")
-    st.session_state["_level_name"] = level_name
-    return level_name, CATEGORY_LEVEL_BY_NAME[level_name]
+    if col == "atom":
+        return humanize_atom(v).capitalize()
+    return category_name(v) if col in ("tier1", "tier2") else str(v)
 
 
 def _apply_pending_nav() -> None:
@@ -85,379 +77,277 @@ def _apply_pending_nav() -> None:
     st.session_state["txn_search"] = nav["filters"].get("search", "")
     st.session_state["txn_cats"] = []
     st.session_state["txn_min"] = 0.0
+    st.session_state[CELL_KEY] = None
     st.session_state[BUDGET_KEY] = nav["filters"].get("budget_cat")
     st.session_state[LEVEL_KEY] = nav["filters"].get("level")
     st.session_state[PERIOD_KEY] = nav["period"]
 
 
-def _in_temporary_period(spec: GroupingSpec) -> GroupingSpec:
-    """A period opened from another page narrows this page only: the sidebar's stays as set."""
-    period = st.session_state.get(PERIOD_KEY)
-    return replace(spec, date_from=period[0], date_to=period[1]) if period else spec
-
-
-def render(cube: Cube, spec: GroupingSpec, earliest: date, budget: Budget) -> None:
+def render(cube: Cube, bar: Bar, budget: Budget) -> None:
     _apply_pending_nav()
-    spec = _in_temporary_period(spec)
-    list_rows, narrowing = _list_controls(cube, spec)
-    _kpis(cube, spec)
-    period_rows = cube.filtered(GroupingSpec(filters={**spec.filters, "flow": "spend"},
-                                             date_from=spec.date_from, date_to=spec.date_to,
-                                             include_hidden=True))
-    with st.container(key="spend_split"):
-        left, right = st.columns(2)
-        with left:
-            _table_section(cube, spec, earliest)
-        with right:
-            root = _hierarchy(period_rows)
-    _transaction_list(cube, budget, list_rows, root, narrowing)
-
-
-def _list_controls(cube: Cube, spec: GroupingSpec) -> tuple[pd.DataFrame, dict]:
-    """The filters above the page. Returns the rows they leave, before the focus applies,
-    and what each filter is set to."""
-    c = st.columns([4, 3, 2, 2])
-    transfers_only = st.session_state.get("txn_transfers", False)
-    budget_cat = st.session_state.get(BUDGET_KEY)
-    # A budget category can hold rows outside the sidebar's flow, such as money in.
-    filters = {k: v for k, v in spec.filters.items()
-               if not ((transfers_only or budget_cat) and k == "flow")}
-    rows = cube.filtered(GroupingSpec(filters=filters, date_from=spec.date_from,
-                                      date_to=spec.date_to, include_hidden=True))
-    if transfers_only:
-        rows = unclassified_transfers(rows)
-    text = c[0].text_input("Search", key="txn_search", placeholder="Description or merchant")
-    cats = c[1].multiselect("Category", sorted(rows["tier1"].dropna().unique()),
-                            key="txn_cats", placeholder="All")
-    min_amount = c[2].number_input("Minimum amount", min_value=0.0, value=0.0, step=50.0,
-                                   key="txn_min")
-    sort = c[3].selectbox("Sort", list(_SORTS), key="txn_sort")
-    t = st.columns(2)
-    has_pending = "review_pending" in rows.columns
-    pending_only = has_pending and t[0].toggle("Pending suggestions only", key="txn_pending")
-    t[1].toggle("Transfers nobody has classified (ignores the Flow filter)", key="txn_transfers",
-                help="Transfers are left out of the budget until you say what they were: spending, "
-                     "money back, or not budget spending at all.")
-
-    out = search(rows, text) if text else rows
-    if budget_cat:
-        out = out[out["budget_cat"] == budget_cat]
-    level = st.session_state.get(LEVEL_KEY)
-    if level:
-        out = out[out[level[0]] == level[1]]
-    if cats:
-        out = out[out["tier1"].isin(cats)]
-    if min_amount:
-        out = out[out["abs_amount"] >= min_amount]
-    if pending_only:
-        out = out[out["review_pending"].fillna(False).astype(bool)]
-    return out, {"text": text, "cats": cats, "min_amount": min_amount, "sort": sort,
-                 "transfers_only": transfers_only, "budget_cat": budget_cat, "level": level}
-
-
-def _kpis(cube: Cube, spec: GroupingSpec) -> None:
-    months = _averaging_months(cube, spec)
-    monthly = _monthly_visible_spend(cube, spec).reindex(months, fill_value=0.0)
-    visible = cube.rollup(GroupingSpec(group_by=["tier1"], filters=spec.filters, date_from=spec.date_from,
-                                       date_to=spec.date_to, measures=["spend"], order_by=None))
-    visible_total = float(visible["spend"].sum()) if not visible.empty else 0.0
-    mortgage = _tier1_spend(cube, spec, "Mortgage")
-    house = _tier1_spend(cube, spec, "House")
-    d = st.columns(4)
-    d[0].metric("Total", money(visible_total))
-    d[1].metric("Annualized", money(float(monthly.mean()) * 12),
-                help=f"Average of the {len(months)} complete months in the period, times 12. "
-                     "Every spending category, from the Plaid categories.")
-    d[2].metric("Less Mortgage", money(visible_total - mortgage))
-    d[3].metric("Less Mortgage & Home", money(visible_total - mortgage - house))
-
-
-def _table_section(cube: Cube, spec: GroupingSpec, earliest: date) -> None:
-    level_name, level_col = _level_control()
-    table = cube.rollup(GroupingSpec(group_by=[level_col], filters=spec.filters,
-                                     date_from=spec.date_from, date_to=spec.date_to,
-                                     measures=["spend", "count"], order_by="spend",
-                                     include_hidden=True))
-    if table.empty:
-        st.info("No spend matches the current filters.")
-        return
-    raw_vals = table[level_col].tolist()
-    hidden_flags = [state.is_hidden(level_col, v) for v in raw_vals]
-    st.caption("Tick one row to focus on it; tick several to Hide or Flag them.")
-    _spend_table(cube, spec, level_col, level_name, table, raw_vals, hidden_flags, earliest)
-
-
-def _clear_filter(key: str, empty) -> None:
-    st.session_state[key] = empty
-    if key == ROOT_KEY:
-        _forget_clicks()
-
-
-def _forget_clicks() -> None:
-    """The chart component repeats its last click on every rerun and cannot be told to drop
-    it. A new key remounts it, so the slice that was zoomed into can be clicked again."""
-    st.session_state["_hier_mount"] = st.session_state.get("_hier_mount", 0) + 1
-    for kind in _CHARTS:
-        st.session_state.pop(f"pe_proc_{kind}", None)
-
-
-def _showing(root: list, narrowing: dict) -> None:
-    """The narrowing in force, each part with its own ×."""
-    chips: list[tuple[str, str, Any]] = []
+    bar.period()
+    bar.person()
+    flow = bar.flow()
+    bar.facets()
+    text = bar.find("txn_search")
+    least = _least_amount(bar)
+    _sort_control(bar)
+    spec = bar.spec()
     period = st.session_state.get(PERIOD_KEY)
     if period:
-        chips.append((f"Period: {period[2]}", PERIOD_KEY, None))
-    if narrowing["budget_cat"]:
-        chips.append((f"Budget: {narrowing['budget_cat']}", BUDGET_KEY, None))
-    if narrowing["level"]:
-        chips.append((_disp(*narrowing["level"]), LEVEL_KEY, None))
-    if root:
-        chips.append((" › ".join(_disp(CATEGORY_LEVELS[i], v) for i, v in enumerate(root)), ROOT_KEY, []))
-    if narrowing["text"]:
-        chips.append((f"search “{narrowing['text']}”", "txn_search", ""))
-    if narrowing["cats"]:
-        chips.append((", ".join(narrowing["cats"]), "txn_cats", []))
-    if narrowing["min_amount"]:
-        chips.append((f"at least {money(narrowing['min_amount'])}", "txn_min", 0.0))
-    if not chips:
+        # A period opened from another page narrows this page only.
+        spec = replace(spec, date_from=period[0], date_to=period[1])
+    measure = "income" if flow == "income" else "spend"
+    with st.container(key="content"):
+        _figures(cube, spec, measure, bar.earliest)
+        _breakdown(cube, spec, measure, bar)
+        _charges_panel(cube, bar, spec, text, least)
+
+
+def _least_amount(bar: Bar) -> float:
+    held = float(st.session_state.get("txn_min") or 0)
+    with bar.drop("min", "Min", f"${held:,.0f}"):
+        return st.number_input("Least amount", min_value=0.0, value=0.0, step=50.0, key="txn_min", persist_state="session")
+
+
+def _sort_control(bar: Bar) -> None:
+    """The list's header sorts too, so the control shows whichever was used last."""
+    now = order_of(LIST_KEY) or _SORTS["Newest"]
+    name = next((n for n, order in _SORTS.items() if order == now), None)
+    names = [n for n in _SORTS]
+
+    def choose() -> None:
+        st.session_state[f"_{LIST_KEY}_order"] = _SORTS[st.session_state["txn_sort"]]
+        bar.close("sort")
+
+    st.session_state["txn_sort"] = name
+    with bar.drop("sort", "Sort", name or "By column"):
+        st.radio("Sort", names, key="txn_sort", on_change=choose)
+
+
+# -- figures ----------------------------------------------------------------
+def _figures(cube: Cube, spec: GroupingSpec, measure: str, earliest: date) -> None:
+    months = _averaging_months(cube, spec, measure)
+    whole = cube.rollup(GroupingSpec(group_by=["month"], filters=spec.filters, date_from=spec.date_from, date_to=spec.date_to,
+                                     measures=[measure], order_by=None))
+    monthly = whole.set_index("month")[measure].reindex(months, fill_value=0.0) if len(whole) else pd.Series(dtype=float)
+    by = cube.filtered(replace(spec, filters={**spec.filters, "flow": measure}))
+    total = float(by[measure].sum())
+    before = _before(cube, spec, earliest)
+    was = cube.total(before)[measure] if before else None
+    year = float(monthly.mean()) * 12 if len(monthly) else 0.0
+    items = [
+        ui.figure("Total" if measure == "spend" else "Income", usd(total), plural(len(by), "charge" if measure == "spend" else "deposit")),
+        ui.figure("Before", usd(was), f"{signed(total - was, '$')} since", tip="The same length of time just before this period.") if was is not None else None,
+        ui.figure("A year at this rate", usd(year), f"from {plural(len(months), 'month')}", tip="The whole months in the period, averaged, times 12."),
+    ]
+    if measure == "spend":
+        tier1 = by.groupby("tier1")["spend"].sum()
+        mortgage, home = float(tier1.get("Mortgage", 0)), float(tier1.get("House", 0))
+        need = by.groupby("tier0")["spend"].sum()
+        items += [ui.figure("Less mortgage", usd(total - mortgage)), ui.figure("Less mortgage and home", usd(total - mortgage - home))]
+        items += [ui.figure(name, usd(need.get(name, 0)), pct(need.get(name, 0) / total * 100) if total else "") for name in ("Necessary", "Discretionary")]
+    ui.figures("spend_figures", items)
+
+
+def _before(cube: Cube, spec: GroupingSpec, earliest: date) -> GroupingSpec | None:
+    """The period just before this one; None when the archive does not cover it."""
+    first, last = (date.fromisoformat(d) for d in spec.bounds())
+    prev_from, prev_to = previous_period(first, last)
+    return replace(spec, date_from=str(prev_from), date_to=str(prev_to)) if covered_from(prev_from, earliest) else None
+
+
+def _averaging_months(cube: Cube, spec: GroupingSpec, measure: str = "spend") -> list[str]:
+    present = cube.rollup(GroupingSpec(group_by=["month"], filters=spec.filters, date_from=spec.date_from,
+                                       date_to=spec.date_to, measures=[measure], order_by=None, include_hidden=True))
+    return averaging_months(*spec.bounds(), present["month"].tolist())
+
+
+# -- the table and the charts -------------------------------------------------
+def _breakdown(cube: Cube, spec: GroupingSpec, measure: str, bar: Bar) -> None:
+    column = st.session_state.get("spend_level") or "tier1"
+    shown_as = st.session_state.get("spend_as") or "Table"
+    pivot = _pivot(cube, spec, column, measure)
+    years = len(pivot.columns) > MAX_MONTH_COLUMNS
+    title = f"{GROUPS[column]} by {'year' if years else 'month'}" if shown_as == "Table" else "Where it went"
+    with ui.panel("breakdown", title) as panel:
+        if shown_as == "Table":
+            panel.tools.segmented_control("Group by", list(GROUPS), format_func=GROUPS.get, default="tier1", required=True,
+                                          key="spend_level", label_visibility="collapsed", persist_state="session")
+        panel.tools.segmented_control("Show as", SHOWN_AS, default="Table", required=True, key="spend_as",
+                                      label_visibility="collapsed", persist_state="session")
+        if shown_as == "Table":
+            _grid(cube, spec, column, measure, pivot, years, bar, panel)
+        else:
+            _hierarchy(cube, spec, shown_as)
+
+
+def _pivot(cube: Cube, spec: GroupingSpec, column: str, measure: str) -> pd.DataFrame:
+    """Value by month, hidden values included; every month of the period has a column."""
+    long = cube.rollup(GroupingSpec(group_by=[column, "month"], filters=spec.filters, date_from=spec.date_from, date_to=spec.date_to,
+                                    measures=[measure], order_by=None, include_hidden=True))
+    if long.empty:
+        return pd.DataFrame()
+    wide = long.pivot_table(index=column, columns="month", values=measure, aggfunc="sum").fillna(0.0)
+    first, last = wide.columns.min(), wide.columns.max()
+    months, at = [], date.fromisoformat(f"{first}-01")
+    while f"{at:%Y-%m}" <= last:
+        months.append(f"{at:%Y-%m}")
+        at = add_months(at, 1)
+    wide = wide.reindex(columns=months, fill_value=0.0)
+    return wide[(wide.abs() > .004).any(axis=1)]
+
+
+def _grid(cube, spec, column, measure, pivot, years, bar, panel) -> None:
+    if pivot.empty:
+        ui.note("Nothing matches these filters.")
         return
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-        st.caption("Showing:")
-        for label, key, empty in chips:
-            st.button(f"{md_text(label)} ×", key=f"chip_{key}", on_click=_clear_filter, args=(key, empty))
+    counts = cube.rollup(GroupingSpec(group_by=[column], filters={**spec.filters, "flow": measure}, date_from=spec.date_from,
+                                      date_to=spec.date_to, measures=["count"], order_by=None, include_hidden=True)).set_index(column)["count"]
+    months = _averaging_months(cube, spec, measure)
+    before = _before(cube, spec, bar.earliest)
+    was = None if before is None else cube.rollup(replace(before, group_by=[column], measures=[measure], order_by=None, include_hidden=True)).set_index(column)[measure]
+    parts = pivot.T.groupby(lambda m: m[:4]).sum().T if years else pivot
+    totals = pivot.sum(axis=1).sort_values(ascending=False)
+    hidden = {v for v in pivot.index if state.is_hidden(column, v)}
+    seen = [v for v in totals.index if v not in hidden]
+    whole = float(totals[seen].sum())
+    average, last3 = pivot.reindex(columns=months, fill_value=0.0).mean(axis=1), pivot.reindex(columns=months[-3:], fill_value=0.0).mean(axis=1)
+    top_share = max([float(totals[v]) / whole for v in seen] or [0]) if whole > 0 else 0
 
+    def cells(value) -> dict:
+        total = value is None
+        pick = (lambda s: float(s.reindex(seen).sum())) if total else (lambda s: float(s.get(value, 0.0)))
+        out: dict[str, Any] = {"name": ui.cell("Total" if total else _disp(column, value), go=not total)}
+        row = parts.loc[seen].sum() if total else parts.loc[value]
+        low, high = max(0.0, float(row.min())), float(row.max())
+        for part in parts.columns:
+            v = float(row[part])
+            heat = 0 if total or v <= 0 or value in hidden else 1.0 if high - low < .005 else (v - low) / (high - low)
+            out[part] = ui.cell(num(v) if abs(v) >= .005 else "–", s=v, h=round(heat, 2), act=abs(v) >= .005 and not total,
+                                tone="muted" if abs(v) < .005 else "")
+        out["total"] = ui.cell(num(pick(totals)), bold=True, s=pick(totals))
+        out["avg"], out["last3"] = (ui.cell(num(pick(s)), tone="" if total else "muted", s=pick(s)) for s in (average, last3))
+        if was is not None:
+            change = pick(totals) - pick(was)
+            out["change"] = ui.cell(signed(change), s=change, tone="muted" if abs(change) < .5 else "bad" if (change > 0) == (measure == "spend") else "good")
+        out["count"] = ui.cell(f"{int(pick(counts)):,}", tone="" if total else "muted", s=pick(counts))
+        if not total and value not in hidden and whole > 0:
+            share = float(totals[value]) / whole
+            out["share"] = {"p": round(share / top_share, 4) if top_share else 0, "v": pct(share * 100), "s": share}
+        elif value in hidden:
+            out["share"] = ui.cell("hidden", tone="muted", s=-1)
+        return out
 
-def _transaction_list(cube: Cube, budget: Budget, rows: pd.DataFrame, root: list, narrowing: dict) -> None:
-    out = _drill_filter(rows, root)
-    _showing(root, narrowing)
-    if out.empty:
-        st.info("No transactions match. Widen the period in the sidebar or clear a filter.")
-        return
-    if root:
-        dim, val = CATEGORY_LEVELS[len(root) - 1], root[-1]
-        hide_button(dim, val, _disp(dim, val), key=f"hide_drill_{dim}_{val}")
-    crumb = " › ".join(_disp(CATEGORY_LEVELS[i], v) for i, v in enumerate(root)) or "All transactions"
-    col, ascending = _SORTS[narrowing["sort"]]
-    transaction_detail(out, title=crumb, key=f"list_{'_'.join(map(str, root))}", sort=col,
-                       ascending=ascending, max_rows=40)
-    if (root or narrowing["text"] or narrowing["cats"] or narrowing["min_amount"]
-            or narrowing["transfers_only"] or narrowing["budget_cat"] or narrowing["level"]):
-        bulk_panel(out, search=narrowing["text"], key="txn_budget",
-                   categories=known_categories(budget, cube.df["budget_cat"].dropna().unique()))
-    else:
-        st.caption("Filter the rows above to set a budget category in bulk.")
-    export = out[[c for c in _EXPORT_COLS if c in out.columns]]
-    st.download_button(f"Download {plural(len(out), 'row')} as CSV · {money(net_amount(out))}",
-                       sanitize_for_csv(export).to_csv(index=False),
-                       file_name="transactions.csv", mime="text/csv")
+    head = [ui.col("name", GROUPS[column], None, min=170 if column in ("merchant", "atom", "tier2") else 126, stick=True)]
+    head += [ui.col(p, p if years else _month_head(p, spec), 60, "r") for p in parts.columns]
+    head[-1]["w"] = 66
+    head.append(ui.col("total", "Total", 66, "r"))
+    if len(months) > 1:
+        head.append(ui.col("avg", "Avg / mo", 66, "r", tip=f"Whole months only: {month_span(months)}"))
+    if len(months) > 3:
+        head.append(ui.col("last3", "Last 3", 56, "r", tip=f"A month, on average: {month_span(months[-3:])}"))
+    if was is not None:
+        head.append(ui.col("change", "Change", 62, "r", tip="Against the same length of time just before."))
+    head += [ui.col("count", "Count", 50, "r"), ui.col("share", "Share", 124, kind="share")]
 
+    ids = {str(v): v for v in totals.index}
+    focus = _focused_value(column)
 
-def _spend_table(cube, spec, level_col, level_name, table, raw_vals, hidden_flags,
-                 earliest) -> None:
-    """Spend table (actual, monthly averages, change on the previous period, txns)
-    with tickbox row selection → bulk Hide / Flag buttons."""
-    months = _averaging_months(cube, spec)
-    n_months = len(months)
-    avg_all = _trailing_avg(cube, spec, level_col, months)
-    avg3 = _trailing_avg(cube, spec, level_col, months[-3:])
-    label = _LEVEL_LABELS[level_name]
-    names = [_disp(level_col, v) for v in raw_vals]
-    avg_col = f"Avg/mo, {month_span(months)}" if months else "Avg/mo"
-    cols = {label: names, "Actual": table["spend"].values}
-    money_cols, heat_cols, diverging = ["Actual"], ["Actual"], {}
-    if n_months > 1:
-        cols[avg_col] = [float(avg_all.get(n, 0.0)) for n in names]
-        money_cols.append(avg_col); heat_cols.append(avg_col)
-    if n_months > 3:
-        cols["Avg/mo (last 3m)"] = [float(avg3.get(n, 0.0)) for n in names]
-        money_cols.append("Avg/mo (last 3m)"); heat_cols.append("Avg/mo (last 3m)")
-    previous = _previous_spend(cube, spec, level_col, earliest)
-    if previous is not None:
-        cols["vs previous period"] = [float(a) - float(previous.get(v, 0.0))
-                                      for a, v in zip(table["spend"].values, raw_vals)]
-        money_cols.append("vs previous period")
-        diverging["vs previous period"] = 0.0
-    cols["Txns"] = table["count"].astype(int).values
-    disp = pd.DataFrame(cols).set_index(label)
-    grey = pd.Series(hidden_flags, index=disp.index)
-    event = st.dataframe(
-        style_table(disp, money_cols=money_cols, int_cols=["Txns"], heat_cols=heat_cols,
-                    diverging=diverging, grey_rows=grey),
-        width="stretch", on_select="rerun", selection_mode="multi-row",
-        key=rows_key(f"spend_sel_{level_col}", raw_vals), height=table_height(len(disp)),
-    )
+    def on_event(event: dict) -> None:
+        if event["type"] == "pick":
+            _focus(cube, spec, measure, column, ids[event["id"]])
+        elif event["type"] == "cell":
+            _focus(cube, spec, measure, column, ids[event["id"]], keep=True)
+            st.session_state[CELL_KEY] = _cell_period(event["col"], spec, bar)
 
-    sel = []
-    try:
-        sel = list(event.selection["rows"])
-    except (AttributeError, KeyError, TypeError):
-        sel = []
-    picked = [raw_vals[i] for i in sel if i < len(raw_vals)]
-
+    rows = [{"id": str(v), "name": _disp(column, v), "c": cells(v), "dim": v in hidden} for v in totals.index]
+    picked = [ids[i] for i in ui.checked(f"{GRID_KEY}_{column}", rows)]
     if picked:
-        all_hidden = all(state.is_hidden(level_col, v) for v in picked)
-        c1, c2, _ = st.columns([2, 2, 6])
-        if c1.button(f"{'Show' if all_hidden else 'Hide'} {len(picked)}",
-                     key=f"hidebtn_{level_col}", width="stretch"):
-            for v in picked:
-                state.unhide(level_col, v) if all_hidden else state.hide(level_col, v, _disp(level_col, v))
-            st.rerun()
-        if c2.button(f"Flag {len(picked)}", key=f"flagbtn_{level_col}",
-                     width="stretch"):
-            st.session_state[f"flagged_{level_col}"] = set(picked)
-            st.rerun()
-    _focus_on_a_single_pick(cube, spec, level_col, picked)
-
-    for v in list(st.session_state.get(f"flagged_{level_col}", set())):
-        _flag_category(cube, spec, level_col, v)
+        _ticked_actions(cube, spec, measure, column, picked, panel)
+    ui.table(f"{GRID_KEY}_{column}", head, rows, total=cells(None), label=f"Spending by {GROUPS[column].lower()} and month", pick=True, check=True,
+             picked=None if focus is None else str(focus), rh=29, maxh=560, on_event=on_event)
+    if hidden:
+        ui.note(f"Hidden, left out of the totals: {', '.join(sorted(_disp(column, v) for v in hidden))}")
 
 
-def _focus_on_a_single_pick(cube, spec, level_col, picked: list) -> None:
-    """The selection outlives the rerun, so only a newly picked row moves the focus: clearing
-    the focus chip must not put it straight back."""
-    last_key = f"_spend_pick_{level_col}"
-    pick = picked[0] if len(picked) == 1 else None
-    if pick == st.session_state.get(last_key):
-        return
-    st.session_state[last_key] = pick
-    if pick is None:
-        return
-    path = _path_to(cube, spec, level_col, pick)
-    if path:
-        st.session_state[ROOT_KEY] = path
-    else:
-        # Filed under more than one parent, so no single node holds it.
-        page_nav.narrow_spending(level=(level_col, pick), period=st.session_state.get(PERIOD_KEY))
-    st.rerun()
+def _month_head(month: str, spec: GroupingSpec) -> str:
+    first = date.fromisoformat(f"{month}-01")
+    start, end = (date.fromisoformat(d) for d in spec.bounds())
+    if month == f"{end:%Y-%m}" and end < month_end(first):
+        return f"{first:%b} 1–{end.day}"
+    if month == f"{start:%Y-%m}" and start > first:
+        return f"{first:%b} {start.day}–"
+    return f"{first:%b}" if first.month != 1 or start.year == end.year else f"{first:%b %y}"
 
 
-def _path_to(cube, spec, level_col, value) -> list | None:
-    """The hierarchy path down to one table row, or None when the value sits under more
-    than one parent (a merchant filed under two categories) and no single node holds it."""
-    rows = cube.filtered(GroupingSpec(filters={**spec.filters, "flow": "spend", level_col: value},
-                                      date_from=spec.date_from, date_to=spec.date_to,
-                                      include_hidden=True))
-    levels = CATEGORY_LEVELS[:CATEGORY_LEVELS.index(level_col) + 1]
-    paths = rows[levels].drop_duplicates()
-    return paths.iloc[0].tolist() if len(paths) == 1 else None
+def _cell_period(part: str, spec: GroupingSpec, bar: Bar) -> tuple[str, str, str]:
+    first = date.fromisoformat(f"{part}-01" if len(part) == 7 else f"{part}-01-01")
+    last = month_end(first) if len(part) == 7 else date(first.year, 12, 31)
+    start, end = max(str(first), spec.bounds()[0]), min(str(last), spec.bounds()[1])
+    return start, end, span(date.fromisoformat(start), date.fromisoformat(end), bar.archive_end)
 
 
-def _previous_spend(cube, spec, level_col, earliest) -> pd.Series | None:
-    """Spend per value in the period before the selected one; None when the
-    archive does not cover that period."""
-    prev_from, prev_to = previous_period(date.fromisoformat(spec.date_from),
-                                         date.fromisoformat(spec.date_to))
-    if not covered_from(prev_from, earliest):
-        return None
-    prev = cube.rollup(GroupingSpec(group_by=[level_col], filters=spec.filters,
-                                    date_from=str(prev_from), date_to=str(prev_to),
-                                    measures=["spend"], order_by=None, include_hidden=True))
-    return prev.set_index(level_col)["spend"]
-
-
-def _flag_category(cube, spec, level_col, value) -> None:
-    rep = cube.filtered(GroupingSpec(
-        filters={**spec.filters, "flow": "spend", level_col: value},
-        date_from=spec.date_from, date_to=spec.date_to, include_hidden=True))
-    original = {"tier1": "", "tier2": "", "pfc_detailed": "", "merchant_name": ""}
-    target = {"label": _disp(level_col, value), level_col: str(value)}
-    if not rep.empty:
-        r = rep.iloc[0]
-        original = {"tier1": r.get("tier1"), "tier2": r.get("tier2"),
-                    "pfc_detailed": r.get("pfc_detailed"), "merchant_name": r.get("merchant")}
-    correction_form(scope=level_col, original=original,
-                    target=target,
-                    key=f"flagcat_{level_col}_{value}")
-
-
-def _nothing_visible_under(rows: pd.DataFrame, root: list) -> bool:
-    focused = _drill_filter(rows, root)
-    return focused.empty or bool(focused["hidden"].all())
-
-
-def _hierarchy(rows: pd.DataFrame) -> list:
-    root: list = st.session_state.setdefault(ROOT_KEY, [])
-    if root and _nothing_visible_under(rows, root):
-        root = st.session_state[ROOT_KEY] = []
-
-    kind = st.radio("Chart", _CHARTS, horizontal=True,
-                    key="hier_kind", label_visibility="collapsed")
-    _breadcrumb(root)
-
-    sub = _drill_filter(rows, root)
-    hidden = sub["hidden"] if "hidden" in sub.columns else pd.Series(False, index=sub.index)
-    vis = sub[~hidden]
-    # the chart always renders to maximum granularity (merchant) below the root
-    levels = CATEGORY_LEVELS[len(root):]
-
-    if vis.empty or not levels:
-        # at/under the deepest level there is nothing left to nest — show the
-        # transactions instead of building a degenerate single-node chart (which
-        # otherwise crashes the component and snaps back to the top).
-        st.caption("Deepest level reached — the matching transactions are listed below."
-                   if not levels else "Nothing to chart at this node.")
-    else:
-        fig, abs_nodes = _build_hierarchy_fig(vis, levels, root, treemap=(kind == "Treemap"))
-        # STABLE key (no len(root)) so a drill updates the figure *in place* rather
-        # than remounting the iframe — that remount was the blank "flash". The
-        # warmed flag only changes once, for the initial-paint sizing fix.
-        warm = int(bool(st.session_state.get("_hier_warmed")))
-        key = f"pe_{kind}_{warm}_{st.session_state.get('_hier_mount', 0)}"
-        clicks = plotly_events(fig, click_event=True, override_height=560,
-                               override_width="100%", key=key)
-        st.caption("Click a slice to zoom in · breadcrumb or Zoom out to go back.")
-        # The component keeps returning the last click across reruns; only act on a
-        # value we haven't processed yet (otherwise the post-drill rerun re-fires it).
-        proc_key = f"pe_proc_{kind}"
-        if clicks and clicks != st.session_state.get(proc_key):
-            st.session_state[proc_key] = clicks
-            target = _clicked_path(clicks, abs_nodes)
-            if target and target != root and len(target) <= len(CATEGORY_LEVELS):
-                st.session_state[ROOT_KEY] = target
-                st.rerun()
-
-    if hidden.any():
-        names = ", ".join(sorted(sub.loc[hidden, "tier1"].unique()))
-        st.caption(f"Hidden (not charted): {md_text(names)} ({money_md(sub.loc[hidden, 'spend'].sum())})")
-
-    # One-time warm-up: the component mis-sizes on the very first page paint
-    # (renders before layout settles, hiding text). A single rerun fixes it.
-    if not st.session_state.get("_hier_warmed"):
-        st.session_state["_hier_warmed"] = True
-        st.rerun()
-    return root
-
-
-def _clicked_path(clicks, abs_nodes: list) -> list | None:
-    """Map a plotly_events click on a sunburst/treemap slice to its full path.
-
-    The component returns the clicked sector's index; sectors are emitted in the
-    same order we built ids/values, so the index selects into abs_nodes.
-    """
-    if not clicks:
-        return None
-    pt = clicks[0]
-    for k in ("pointNumber", "pointIndex", "point_number", "point_index"):
-        i = pt.get(k) if isinstance(pt, dict) else None
-        if isinstance(i, int) and 0 <= i < len(abs_nodes):
-            return abs_nodes[i]
+def _focused_value(column: str):
+    """The table row the focus stands for, or None."""
+    level, root = st.session_state.get(LEVEL_KEY), st.session_state.get(ROOT_KEY) or []
+    if level:
+        return level[1] if level[0] == column else None
+    if column in CATEGORY_LEVELS and len(root) == CATEGORY_LEVELS.index(column) + 1:
+        return root[-1]
     return None
 
 
-def _breadcrumb(root: list) -> None:
-    crumbs = ["All"] + [_disp(CATEGORY_LEVELS[i], v) for i, v in enumerate(root)]
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-        for i, name in enumerate(crumbs):
-            here = i == len(crumbs) - 1
-            if st.button(md_text(name), key=f"crumb_{i}", type="tertiary" if here else "secondary",
-                         disabled=here):
-                st.session_state[ROOT_KEY] = root[:i]
-                _forget_clicks()
-                st.rerun()
-        if root and st.button("Zoom out", key="zoom_out", icon=":material/arrow_upward:"):
-            st.session_state[ROOT_KEY] = root[:-1]
-            _forget_clicks()
+def _focus(cube, spec, measure, column, value, *, keep: bool = False) -> None:
+    """Narrow the list to a row; picking the row again lets go of it."""
+    again = _focused_value(column) == value
+    st.session_state[CELL_KEY] = None
+    if again and not keep:
+        st.session_state[ROOT_KEY], st.session_state[LEVEL_KEY] = [], None
+        return
+    path = _path_to(cube, spec, measure, column, value) if column in CATEGORY_LEVELS else None
+    # A value filed under more than one parent has no single place in the hierarchy.
+    st.session_state[ROOT_KEY], st.session_state[LEVEL_KEY] = (path, None) if path else ([], (column, value))
+
+
+def _path_to(cube, spec, measure, column, value) -> list | None:
+    """The hierarchy path down to one table row, or None when the value sits under more
+    than one parent (a merchant filed under two categories) and no single node holds it."""
+    rows = cube.filtered(replace(spec, filters={**spec.filters, "flow": measure, column: value}, include_hidden=True))
+    paths = rows[CATEGORY_LEVELS[:CATEGORY_LEVELS.index(column) + 1]].drop_duplicates()
+    return paths.iloc[0].tolist() if len(paths) == 1 else None
+
+
+def _ticked_actions(cube, spec, measure, column, picked: list, panel) -> None:
+    all_hidden = all(state.is_hidden(column, v) for v in picked)
+    names = [_disp(column, v) for v in picked]
+    with st.container(key="pad_spend_ticked", horizontal=True, vertical_alignment="center", gap="small"):
+        ui.note(f"{len(picked)} ticked")
+        if st.button("Show in totals" if all_hidden else "Leave out of totals", key=f"hidebtn_{column}"):
+            for value, name in zip(picked, names):
+                state.unhide(column, value) if all_hidden else state.hide(column, value, name)
+            ui.set_checked(f"{GRID_KEY}_{column}", [])
             st.rerun()
+        if st.button("Note for triage", key=f"flagbtn_{column}"):
+            open_triage(column, picked, names, [_example(cube, spec, measure, column, v) for v in picked])
+        if st.button("Clear", key=f"clearbtn_{column}", type="tertiary"):
+            ui.set_checked(f"{GRID_KEY}_{column}", [])
+            st.rerun()
+
+
+def _example(cube, spec, measure, column, value) -> dict:
+    rows = cube.filtered(replace(spec, filters={**spec.filters, "flow": measure, column: value}, include_hidden=True, limit=1))
+    if rows.empty:
+        return {}
+    first = rows.iloc[0]
+    return {"tier1": first.get("tier1"), "tier2": first.get("tier2"), "pfc_detailed": first.get("pfc_detailed"),
+            "merchant_name": first.get("merchant")}
+
+
+# -- hierarchy ------------------------------------------------------------------
+def _nothing_visible_under(rows: pd.DataFrame, root: list) -> bool:
+    focused = _drill_filter(rows, root)
+    return focused.empty or bool(focused["hidden"].all())
 
 
 def _drill_filter(rows: pd.DataFrame, root: list) -> pd.DataFrame:
@@ -467,101 +357,157 @@ def _drill_filter(rows: pd.DataFrame, root: list) -> pd.DataFrame:
     return out
 
 
-def _build_hierarchy_fig(vis, levels, root, treemap: bool):
-    """Build a sunburst/treemap for the subtree under `root`.
+def _hierarchy(cube: Cube, spec: GroupingSpec, kind: str) -> None:
+    rows = cube.filtered(replace(spec, filters={**spec.filters, "flow": "spend"}, include_hidden=True))
+    root: list = st.session_state.get(ROOT_KEY) or []
+    if root and _nothing_visible_under(rows, root):
+        root = st.session_state[ROOT_KEY] = []
+    _breadcrumb(root)
+    under = _drill_filter(rows, root)
+    visible, hidden = under[~under["hidden"]], under[under["hidden"]]
+    levels = CATEGORY_LEVELS[len(root):]
+    nodes, paths = hierarchy_nodes(visible, levels[:CHART_LEVELS], root) if levels else ([], [])
+    with st.container(key="pad_hierarchy"):
+        if nodes:
+            event = ui.chart("spend_hierarchy", kind.lower(), height=460, nodes=nodes, label="Spending by category, then subcategory")
+            if event and event["type"] == "pick":
+                _go_to(paths[int(event["id"])])
+                st.rerun()
+        else:
+            ui.note("This is the deepest level. Its charges are listed below." if not levels else "Nothing to draw here.")
+    if len(hidden):
+        names = ", ".join(sorted(category_name(n) for n in hidden["tier1"].unique()))
+        ui.note(f"Hidden, not drawn: {names}, {usd(hidden['spend'].sum())}")
 
-    Returns (fig, abs_nodes) where abs_nodes[i] is the absolute category path of
-    the i-th sector — used to resolve a click back to a drill target.
-    """
+
+def _go_to(path: list) -> None:
+    st.session_state[ROOT_KEY], st.session_state[LEVEL_KEY], st.session_state[CELL_KEY] = path, None, None
+
+
+def _breadcrumb(root: list) -> None:
+    crumbs = ["All", *(_disp(CATEGORY_LEVELS[i], v) for i, v in enumerate(root))]
+    with st.container(key="crumbs", horizontal=True, gap="small", vertical_alignment="center"):
+        for i, name in enumerate(crumbs):
+            st.button(md_text(name), key=f"crumb_{i}", type="tertiary", disabled=i == len(crumbs) - 1, on_click=_go_to, args=(root[:i],))
+        if root:
+            st.button("Zoom out", key="zoom_out", on_click=_go_to, args=(root[:-1],))
+
+
+def hierarchy_nodes(rows: pd.DataFrame, levels: list[str], root: list) -> tuple[list[dict], list[list]]:
+    """The parts of a treemap or wheel under ``root``, and the full category path of each,
+    which carries raw values so that a press resolves to rows. A label is for reading only."""
     totals: dict[tuple, float] = {}
-    parent: dict[tuple, tuple] = {}
-    # A sunburst cannot draw a negative wedge and needs each parent to equal its
-    # children, so refunds net at the leaf (merchant) and a leaf that nets to zero
-    # or below drops out before the parents are summed.
-    leaves = vis.groupby([c for c in levels], dropna=False)["spend"].sum().reset_index()
-    for _, r in leaves[leaves["spend"] > 0].iterrows():
-        rel = []
-        for c in levels:
-            v = r[c]
-            if v is None or (isinstance(v, float) and pd.isna(v)) or v == "":
+    # A part cannot be negative and a parent must equal its children, so refunds net at the
+    # merchant and one that nets to zero or below is left out before parents are summed.
+    leaves = rows.groupby([*levels, "merchant"] if "merchant" not in levels else levels, dropna=False)["spend"].sum().reset_index()
+    for record in leaves[leaves["spend"] > 0].to_dict("records"):
+        path: list = []
+        for column in levels:
+            value = record[column]
+            if value is None or value == "" or (isinstance(value, float) and pd.isna(value)):
                 break
-            rel.append(v)  # RAW value: drill state must match the raw column (see _drill_filter)
-        for i in range(len(rel)):
-            key = tuple(rel[: i + 1])
-            totals[key] = totals.get(key, 0.0) + float(r["spend"])
-            parent[key] = tuple(rel[:i])
-
-    ids, labels, parents, values, colors, abs_nodes = [], [], [], [], [], []
-    # Colour follows the top-level node, largest first, so the big wedges get the
-    # distinct hues and the long tail shares the neutral.
-    # The necessity ring has two values, which would paint the whole wheel in two
-    # colours; hue follows the category ring beneath it and necessity stays neutral.
+            path.append(value)
+            totals[tuple(path)] = totals.get(tuple(path), 0.0) + float(record["spend"])
+    # Hue follows the first level that splits. Necessity has two values, which would paint
+    # everything in two colours, so it never carries it.
     hue_depth = 2 if levels[0] == "tier0" and len(levels) > 1 else 1
-    top = sorted((k for k in totals if len(k) == hue_depth), key=lambda k: totals[k], reverse=True)
-    cmap = theme.series_colors(top)
-    for key, val in totals.items():
-        ids.append("/".join(map(str, key)))
-        # ids/parents/abs_nodes carry RAW values (so a click resolves to a filterable
-        # path); only the visible label is humanized, at its own level.
-        labels.append(_disp(levels[len(key) - 1], key[-1]))
-        parents.append("/".join(map(str, parent[key])) if parent[key] else "")
-        values.append(val)
-        colors.append(cmap[key[:hue_depth]] if len(key) >= hue_depth else theme.INK_700)
-        abs_nodes.append(list(root) + list(key))
-
-    trace_cls = go.Treemap if treemap else go.Sunburst
-    kwargs = dict(
-        ids=ids, labels=labels, parents=parents, values=values, branchvalues="total",
-        marker=dict(colors=colors, line=dict(color=theme.PAPER_0, width=2)),
-        # No uniformtext: let each sector auto-scale its label to fill the box,
-        # capped at 22px, so the (large) leaf sectors get big, readable text.
-        insidetextfont=dict(size=22, color=[theme.label_on(c) for c in colors]),
-        textfont=dict(size=15, color=[theme.label_on(c) for c in colors]),
-        maxdepth=3,
-        hovertemplate="<b>%{label}</b><br>%{value:$,.0f}<extra></extra>",
-    )
-    if not treemap:
-        kwargs["insidetextorientation"] = "radial"
-    fig = go.Figure(trace_cls(**kwargs))
-    fig.update_layout(
-        margin=dict(t=6, l=6, r=6, b=6), height=560,
-    )
-    return fig, abs_nodes
+    while hue_depth < len(levels) and sum(len(k) == hue_depth for k in totals) == 1:
+        hue_depth += 1
+    hues = sorted((k for k in totals if len(k) == hue_depth), key=lambda k: -totals[k])
+    token = {k: theme.series_token(i) for i, k in enumerate(hues)}
+    order = {path: str(i) for i, path in enumerate(totals)}
+    nodes = [{"id": order[path], "parent": order.get(path[:-1]), "value": round(value, 2), "label": _disp(levels[len(path) - 1], path[-1]),
+              "token": token[path[:hue_depth]] if len(path) >= hue_depth else theme.series_token(len(theme.SERIES))}
+             for path, value in totals.items()]
+    return nodes, [[*root, *path] for path in totals]
 
 
-def _trailing_avg(cube, spec, level_col, months: list[str]) -> pd.Series:
-    """Mean monthly spend per value over `months`; a month without spend counts as 0."""
-    monthly = cube.rollup(GroupingSpec(group_by=[level_col, "month"], filters=spec.filters,
-                                       date_from=spec.date_from, date_to=spec.date_to,
-                                       measures=["spend"], order_by=None, include_hidden=True))
-    if monthly.empty:
-        return pd.Series(dtype=float)
-    pivot = monthly.pivot_table(index=level_col, columns="month", values="spend",
-                                aggfunc="sum").fillna(0.0)
-    out = pivot.reindex(columns=months, fill_value=0.0).mean(axis=1)
-    out.index = [_disp(level_col, i) for i in out.index]
-    return out
+# -- the charges ------------------------------------------------------------------
+def _charges_panel(cube: Cube, bar: Bar, spec: GroupingSpec, text: str, least: float) -> None:
+    transfers_only, pending_only = bool(st.session_state.get("txn_transfers")), bool(st.session_state.get("txn_pending"))
+    budget_cat, level = st.session_state.get(BUDGET_KEY), st.session_state.get(LEVEL_KEY)
+    cell, root = st.session_state.get(CELL_KEY), st.session_state.get(ROOT_KEY) or []
+    # A budget line can hold rows outside the flow shown, such as money in.
+    filters = {k: v for k, v in spec.filters.items() if not ((transfers_only or budget_cat) and k == "flow")}
+    rows = cube.filtered(replace(spec, filters=filters, include_hidden=True))
+    if transfers_only:
+        rows = unclassified_transfers(rows)
+    options = sorted(rows["tier1"].dropna().unique())
+    out = _drill_filter(rows, root)
+    if text:
+        out = search(out, text)
+    if budget_cat:
+        line = out["budget_cat"].fillna("")
+        out = out[(line == budget_cat) | ((line == "") & (budget_cat == NO_LINE) & (out["flow"] == "spend"))]
+    if level:
+        out = out[out[level[0]] == level[1]]
+    if cell:
+        out = out[out["date_resolved"].str[:10].between(cell[0], cell[1])]
+    cats = [c for c in st.session_state.get("txn_cats") or [] if c in options]
+    if cats:
+        out = out[out["tier1"].isin(cats)]
+    if least:
+        out = out[out["abs_amount"] >= least]
+    if pending_only:
+        out = out[out["review_pending"].fillna(False).astype(bool)]
+
+    chips = _narrowing(root, level, cell, text, cats, least, budget_cat, transfers_only, pending_only)
+    title = " › ".join(_disp(CATEGORY_LEVELS[i], v) for i, v in enumerate(root)) or (_disp(*level) if level else "Transactions")
+    with ui.panel("transactions", title, f"{len(out):,}, {usd(net_amount(out)) if len(out) else '$0'}") as panel:
+        with panel.tools.popover(f"Category **{len(cats) or 'All'}**", key="drop_txn_cats"):
+            st.multiselect("Category", options, key="txn_cats", placeholder="All", format_func=category_name)
+        only = " and ".join(n for n, on in (("suggestions", pending_only), ("transfers", transfers_only)) if on)
+        with panel.tools.popover(f"Only **{only.capitalize() or 'All'}**", key="drop_txn_only"):
+            st.checkbox("With a suggestion waiting", key="txn_pending")
+            st.checkbox("Transfers nobody has sorted", key="txn_transfers",
+                        help="A transfer is left out of the budget until you say what it was. This ignores the Flow filter.")
+        panel.tools.toggle("Reasons", key="txn_detail", help="Adds who set each category, the bank's code and its confidence.", persist_state="session")
+        panel.tools.download_button("CSV", lambda: sanitize_for_csv(out[[c for c in _EXPORT_COLS if c in out.columns]]).to_csv(index=False),
+                                    file_name="transactions.csv", mime="text/csv", key="txn_csv", type="tertiary", on_click="ignore")
+        _bulk_bar(out, chips, root, text)
+        columns = ["date", "amount", "merchant", "budget", "category", "sub", "person", "account"]
+        if out["budget_note"].fillna("").ne("").any():
+            columns.append("note")
+        columns += ["text", *(DETAIL if st.session_state.get("txn_detail") else []), "fix"]
+        charges(out, LIST_KEY, columns, newest=bar.archive_end, check=True, maxh=640, rh=25,
+                empty="No charges match. Widen the period or clear a filter.")
 
 
-def _monthly_visible_spend(cube, spec) -> pd.Series:
-    m = cube.rollup(GroupingSpec(group_by=["month"], filters=spec.filters,
-                                 date_from=spec.date_from, date_to=spec.date_to,
-                                 measures=["spend"], order_by=None))
-    return m.set_index("month")["spend"] if not m.empty else pd.Series(dtype=float)
+def _narrowing(root, level, cell, text, cats, least, budget_cat, transfers_only, pending_only) -> list[tuple[str, str, Any]]:
+    """What narrows the list: its name, the state that holds it, and that state when clear."""
+    period = st.session_state.get(PERIOD_KEY)
+    return [chip for on, chip in (
+        (period, (period[2] if period else "", PERIOD_KEY, None)),
+        (budget_cat, (f"Budget: {category_name(budget_cat)}", BUDGET_KEY, None)),
+        (level, (_disp(*level) if level else "", LEVEL_KEY, None)),
+        (root, (" › ".join(_disp(CATEGORY_LEVELS[i], v) for i, v in enumerate(root)), ROOT_KEY, [])),
+        (cell, (cell[2] if cell else "", CELL_KEY, None)),
+        (text, (f"“{text}”", "txn_search", "")),
+        (cats, (", ".join(map(category_name, cats)), "txn_cats", [])),
+        (least, (f"At least {usd(least)}", "txn_min", 0.0)),
+        (pending_only, ("With a suggestion", "txn_pending", False)),
+        (transfers_only, ("Unsorted transfers", "txn_transfers", False)),
+    ) if on]
 
 
-def _averaging_months(cube, spec) -> list[str]:
-    present = cube.rollup(GroupingSpec(group_by=["month"], filters=spec.filters,
-                                       date_from=spec.date_from, date_to=spec.date_to,
-                                       measures=["spend"], order_by=None, include_hidden=True))
-    return averaging_months(spec.date_from, spec.date_to,
-                            present["month"].tolist() if not present.empty else [])
+def _bulk_bar(out: pd.DataFrame, chips: list, root: list, text: str) -> None:
+    """What narrows the list, each part with its own way out, and one edit for many rows."""
+    shown = set(out["transaction_id"].astype(str))
+    ticked = [i for i in ui.checked(LIST_KEY) if i in shown]
+    if not chips and not ticked:
+        return
 
+    def clear(key: str, empty) -> None:
+        st.session_state[key] = empty
 
-def _tier1_spend(cube, spec, tier1) -> float:
-    # Visible rows only (no include_hidden): these feed the "Less Mortgage/Home"
-    # metrics, which subtract from the visible Total — a hidden Mortgage is already
-    # out of that total, so subtracting its hidden spend would double-remove it.
-    f = {**spec.filters, "tier1": tier1, "flow": "spend"}
-    return cube.total(GroupingSpec(filters=f, date_from=spec.date_from,
-                                   date_to=spec.date_to))["spend"]
+    with st.container(key="pad_narrowing", horizontal=True, vertical_alignment="center", gap="small"):
+        for label, key, empty in chips:
+            st.button(f"{md_text(label)} ×", key=f"chip_{key}", on_click=clear, args=(key, empty), help="Clear this filter")
+        if root:
+            column, value = CATEGORY_LEVELS[len(root) - 1], root[-1]
+            if st.button("Show in totals" if state.is_hidden(column, value) else "Leave out of totals", key="hide_drill", type="tertiary"):
+                state.toggle_hidden(column, value, _disp(column, value))
+                st.rerun()
+        if len(out) and st.button(f"Set budget line for {plural(len(ticked or out), 'charge')}", key="txn_budget_open", type="tertiary"):
+            open_bulk(ticked or list(shown), text)
+

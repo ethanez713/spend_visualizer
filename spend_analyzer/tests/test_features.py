@@ -6,7 +6,7 @@ import pandas as pd
 import corrections as corr
 from config_io import load_budget
 from taxonomy import load_taxonomy
-from viz import blank_if_missing, humanize_atom, md_text, sanitize_for_csv, style_table
+from viz import blank_if_missing, humanize_atom, md_text, num, sanitize_for_csv, signed, usd
 
 
 def test_necessity_slicing_non_1to1():
@@ -61,14 +61,9 @@ def test_csv_formula_injection_guarded():
     assert list(out["name"]) == ["'=cmd()", "'+1", "safe", "'-2", "'@x", "'\tx", "'\rx"]
 
 
-def test_style_table_counts_not_money():
-    df = pd.DataFrame({"Actual": [100.0], "Txns": [5]}).set_index(
-        pd.Index(["A"], name="cat"))
-    html = style_table(df, money_cols=["Actual"], int_cols=["Txns"],
-                       heat_cols=["Actual"]).to_html()
-    assert "$100" in html        # money formatted
-    assert ">5<" in html         # count rendered plain, no $
-    assert "$5" not in html
+def test_totals_read_as_money_with_a_true_minus():
+    assert (usd(1234.4), num(1234.4), signed(-12.6, "$")) == ("$1,234", "1,234", "\u2212$13")
+    assert usd(-0.2) == "$0" and usd(float("nan")) == "\u2013"
 
 
 def test_data_root_resolution(tmp_path, monkeypatch):

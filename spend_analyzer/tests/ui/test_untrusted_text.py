@@ -1,5 +1,5 @@
 """Bank text is data: a payee's name must never reach the browser as Markdown, where an image
-would make it fetch a remote address."""
+would make it fetch a remote address, nor as HTML. The app's own components draw text nodes."""
 import pytest
 import streamlit as st
 
@@ -7,9 +7,9 @@ import budget_edits
 import corrections as corr
 import manual_edits
 
-from tests.ui._harness import VIEWS, widget
+from tests.ui._harness import VIEWS, press, send, widget
 
-HOSTILE = "![x](https://evil.example/p.png)"
+HOSTILE = "![x](https://evil.example/p.png)<img src=x onerror=alert(1)>"
 
 
 @pytest.fixture
@@ -44,7 +44,8 @@ def _archives():
 def _markdown_surfaces(at) -> list[str]:
     texts = [str(el.value) for kind in ("markdown", "caption", "info", "warning", "error", "success", "subheader")
              for el in getattr(at, kind)]
-    texts += [str(el.label) for kind in ("button", "checkbox", "toggle", "radio", "expander") for el in getattr(at, kind)]
+    texts += [str(el.label) for kind in ("button", "checkbox", "toggle", "radio", "expander", "text_input", "number_input", "selectbox") for el in getattr(at, kind)]
+    texts += [str(el.value) for el in at.toast]
     return texts + [str(o) for r in at.radio for o in r.options]
 
 
@@ -63,8 +64,21 @@ def test_given_a_payee_named_like_an_image_when_any_view_opens_then_it_is_escape
     at = boot_app(view)
     if view == "Spending":
         widget(at.text_input, key="txn_search").set_value(HOSTILE).run()
+        _escaped(at)
+        press(at, "txn_budget_open")
     if view == "Merchants":
-        widget(at.selectbox, key="merchant_search").set_value(HOSTILE).run()
+        widget(at.text_input, key="merchant_search").set_value(HOSTILE).run()
+        _escaped(at)
+        press(at, "open_merge")
+        _escaped(at)
+        press(at, "fix_merchant")
+    if view == "Review":
+        widget(at.segmented_control, key="so_mode").set_value("Every charge").run()
+        send(at, "so_group_pick", type="pick", id=HOSTILE)
+    _escaped(at)
 
+
+def _escaped(at) -> None:
     assert not at.exception, [str(e.value) for e in at.exception]
     assert not [t for t in _markdown_surfaces(at) if HOSTILE in t]
+    assert not [el.proto.body for el in at.get("html") if "<img" in el.proto.body]

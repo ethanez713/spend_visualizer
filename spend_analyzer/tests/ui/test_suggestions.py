@@ -1,4 +1,4 @@
-"""The Review view: each decision is one intent, and the row leaves the queue at once.
+"""The Suggestions page: each decision is one intent, and the row leaves the queue at once.
 
 Runs over the archive's real pending suggestions (skips when there are none); the
 intent log is redirected to tmp by conftest.
@@ -8,11 +8,11 @@ import re
 
 import pytest
 
-from tests.ui._harness import widget
+from tests.ui._harness import data, rows, send, shown, texts, value
 
 
 def _queue(at) -> list[str]:
-    return [b.key for b in at.button if (b.key or "").startswith("rv_keep_")]
+    return list(rows(at, "suggestions_table")) if shown(at, "suggestions_table") else []
 
 
 def _only_intent(log) -> dict:
@@ -31,11 +31,9 @@ def review(boot_app, cube_df):
 def test_given_pending_row_when_kept_then_suggestion_is_dismissed_and_row_leaves(
         review, cube_df, isolate_writes):
     before = _queue(review)
-    tid = before[0].removeprefix("rv_keep_")
+    tid = before[0]
     row = cube_df[cube_df["transaction_id"] == tid].iloc[0]
-    widget(review.button, key=before[0]).click()
-    review.run()
-    assert not review.exception, [str(e.value) for e in review.exception]
+    send(review, "suggestions_table", type="act", id=tid, act="keep")
 
     it = _only_intent(isolate_writes)
     assert (it["action"], it["source"]) == ("dismiss", "ui-review")
@@ -47,34 +45,37 @@ def test_given_pending_row_when_kept_then_suggestion_is_dismissed_and_row_leaves
 
 def test_given_pending_row_when_accepted_then_suggestion_becomes_the_category(
         review, cube_df, isolate_writes):
-    key = [b.key for b in review.button if (b.key or "").startswith("rv_accept_")][0]
-    tid = key.removeprefix("rv_accept_")
+    tid = _queue(review)[0]
     row = cube_df[cube_df["transaction_id"] == tid].iloc[0]
-    widget(review.button, key=key).click()
-    review.run()
-    assert not review.exception, [str(e.value) for e in review.exception]
+    send(review, "suggestions_table", type="act", id=tid, act="one")
 
     it = _only_intent(isolate_writes)
     assert (it["set"]["primary"], it["set"]["detailed"]) == (
         row["review_primary"], row["review_detailed"])
-    assert f"rv_keep_{tid}" not in _queue(review)
+    assert it["scope"] == "transaction" and tid not in _queue(review)
 
 
-def test_given_a_suggestion_with_a_merchant_when_shown_then_merchant_scope_starts_off(review):
-    scopes = [c for c in review.checkbox if (c.key or "").startswith("rv_scope_")]
-    assert scopes and not any(c.value for c in scopes)
+def test_given_a_suggestion_with_a_merchant_when_accepted_for_the_shop_then_the_rule_covers_it(
+        review, isolate_writes):
+    whole = next((i for i, row in rows(review, "suggestions_table").items() if not row["x"][1].get("off")), None)
+    if whole is None:
+        pytest.skip("no suggestion on a charge the bank names a shop for")
+
+    send(review, "suggestions_table", type="act", id=whole, act="all")
+
+    assert _only_intent(isolate_writes)["scope"] == "merchant"
 
 
 SCREAMING = re.compile(r"[A-Z]{3,}_[A-Z]")
 
 
-def _rendered_text(at) -> str:
-    frames = [d.value.to_string() for d in at.dataframe]
-    return "\n".join([*(m.value for m in at.markdown), *(c.value for c in at.caption), *frames])
+def _rendered_text(at, table: str) -> str:
+    cells = [value(cell) for row in data(at, table)["rows"] for name, cell in row["c"].items() if name != "x"]
+    return "\n".join([*texts(at), *cells])
 
 
 def test_given_suggestions_when_shown_then_no_raw_category_codes(review):
-    assert not SCREAMING.search(_rendered_text(review))
+    assert not SCREAMING.search(_rendered_text(review, "suggestions_table"))
 
 
 def test_given_an_override_when_listed_then_no_raw_category_codes(boot_app, cube_df, isolate_writes):
@@ -85,5 +86,5 @@ def test_given_an_override_when_listed_then_no_raw_category_codes(boot_app, cube
 
     at = boot_app("Overrides")
 
-    assert "Transfer in / investment and retirement funds" in _rendered_text(at)
-    assert not SCREAMING.search(_rendered_text(at))
+    assert "Transfer in / investment and retirement funds" in _rendered_text(at, "ov_category_rows")
+    assert not SCREAMING.search(_rendered_text(at, "ov_category_rows"))
